@@ -37,6 +37,48 @@ local function geniter(f, s, c)
 	end
 end
 
+-- Predict closest approach in the horizontal plane, rather than following a fixed route.
+local function planCogmowerEscape(position, speed, threats, insideField, previous)
+	local horizon = 0.65
+	local radius = 16
+	local function clearance(destination)
+		local travel = destination - position
+		local duration = math.min(horizon, travel.Magnitude / math.max(speed, 1))
+		local velocity = duration > 0.001 and travel.Unit * speed or Vector3.zero
+		local minimum = math.huge
+		for _, threat in ipairs(threats) do
+			local offset = Vector3.new(position.X - threat.position.X, 0, position.Z - threat.position.Z)
+			local relative = velocity - threat.velocity
+			local squared = relative:Dot(relative)
+			local closest = squared > 0.001 and math.clamp(-offset:Dot(relative) / squared, 0, duration) or 0
+			minimum = math.min(minimum, (offset + relative * closest).Magnitude - radius)
+			minimum = math.min(minimum, (destination - threat.position - threat.velocity * horizon).Magnitude - radius)
+		end
+		return minimum
+	end
+	local idleClearance = clearance(position)
+	if idleClearance > 5 then return nil, false end
+	local best, bestScore, bestClearance
+	for _, distance in ipairs({ 10, 18, 26 }) do
+		for index = 0, 23 do
+			local angle = index * math.pi / 12
+			local destination = position + Vector3.new(math.cos(angle) * distance, 0, math.sin(angle) * distance)
+			if insideField(destination) then
+				local gap = clearance(destination)
+				local score = gap - distance * 0.04
+				if previous then
+					score -= math.min(2, (destination - previous).Magnitude * 0.04)
+				end
+				if not bestScore or score > bestScore then
+					best, bestScore, bestClearance = destination, score, gap
+				end
+			end
+		end
+	end
+	-- A jump is a last resort when every sampled walking route crosses danger.
+	return best, best ~= nil and bestClearance < 1
+end
+
 local function normalizeRbcColor(value)
 	if type(value) ~= "string" then
 		return nil
@@ -248,6 +290,7 @@ do
 			end
 
 			ScreenGui = instanceNew("ScreenGui")
+			ScreenGui:SetAttribute("CogmowerDodgeVersion", "2026.12.08.1")
 			ScreenGui.DisplayOrder = -1
 			ScreenGui.ScreenInsets = Enum.ScreenInsets.None
 			ScreenGui.Parent = gethui and gethui() or v13("CoreGui")
@@ -45002,7 +45045,91 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					end
 					return
 				end
+				local cogmowerSamples = setmetatable({}, { __mode = "k" })
+				local dodgeTarget
+				local jumpStartedAt
+				local gliderAttempted = false
+				local lastDodgeJump = -math.huge
+				local function stepCogmowerDodge(fieldName, otherHazards)
+					if not HumanoidRootPart or not Humanoid or Humanoid.Health <= 0 then return false end
+					local zone = fieldName and workspace.FlowerZones:FindFirstChild(fieldName)
+					if not zone then return false end
+					local now = os.clock()
+					local position = HumanoidRootPart.Position
+					local localPosition = zone.CFrame:PointToObjectSpace(position)
+					if math.abs(localPosition.X) > zone.Size.X / 2 + 3
+						or math.abs(localPosition.Z) > zone.Size.Z / 2 + 3
+						or math.abs(localPosition.Y) > 20 then return false end
+					local threats = {}
+					for mower in pairs(t11.FlyingEntities.Cogmower or {}) do
+						if mower.Alive and typeof(mower.Pos) == "Vector3" then
+							local flat = Vector3.new(mower.Pos.X, position.Y, mower.Pos.Z)
+							local sample = cogmowerSamples[mower]
+							local velocity = Vector3.zero
+							if sample and now - sample.time > 0.001 and now - sample.time < 0.5 then
+								velocity = (flat - sample.position) / (now - sample.time)
+							end
+							cogmowerSamples[mower] = { position = flat, time = now }
+							if velocity.Magnitude > 100 then velocity = velocity.Unit * 100 end
+							if mower.Moving and typeof(mower.PosNext) == "Vector3" then
+								local heading = Vector3.new(mower.PosNext.X, position.Y, mower.PosNext.Z) - flat
+								if heading.Magnitude > 0.1 then
+									velocity = heading.Unit * math.min(velocity.Magnitude, heading.Magnitude / 0.65)
+								end
+							end
+							if (flat - position).Magnitude < 90 then
+								table.insert(threats, { position = flat, velocity = velocity })
+							end
+						end
+					end
+					local function insideField(point)
+						local localPoint = zone.CFrame:PointToObjectSpace(point)
+						if math.abs(localPoint.X) > math.max(0, zone.Size.X / 2 - 5)
+							or math.abs(localPoint.Z) > math.max(0, zone.Size.Z / 2 - 5) then return false end
+						return not otherHazards or not v122(point, otherHazards)
+					end
+					local target, boxedIn = planCogmowerEscape(position, Humanoid.WalkSpeed, threats, insideField, dodgeTarget)
+					if jumpStartedAt and now - jumpStartedAt > 0.18 and not gliderAttempted
+						and Humanoid.FloorMaterial == Enum.Material.Air then
+						if not Character:FindFirstChild("Glider") then Humanoid.Jump = true end
+						gliderAttempted = true
+					end
+					if not target then
+						dodgeTarget, jumpStartedAt = nil, nil
+						return false
+					end
+					if boxedIn and now - lastDodgeJump > 1.5 and Humanoid.FloorMaterial ~= Enum.Material.Air then
+						lastDodgeJump, jumpStartedAt, gliderAttempted = now, now, false
+						Humanoid.Jump = true
+					end
+					dodgeTarget = target
+					ScreenGui:SetAttribute("CogmowerDodgeMode", boxedIn and "jump" or "walk")
+					Humanoid:MoveTo(target)
+					t6.status(true, boxedIn and "RBC: Cogmower jump escape" or "RBC: Dodging Cogmowers")
+					wait(0.05)
+					return true
+				end
+
+				local lastCogmowerCheck = 0
+				t10:Add("cogmowerDodgeWake", RunService.Heartbeat:Connect(function()
+					if not t1 or not t11 or not HumanoidRootPart or not t1.task1 or t1.task1.name ~= "rbc"
+						or not t1.task2 or os.clock() - lastCogmowerCheck < 0.1 then return end
+					lastCogmowerCheck = os.clock()
+					for mower in pairs(t11.FlyingEntities.Cogmower or {}) do
+						if mower.Alive and typeof(mower.Pos) == "Vector3" then
+							local delta = mower.Pos - HumanoidRootPart.Position
+							if Vector3.new(delta.X, 0, delta.Z).Magnitude < 32 then
+								t1.context.cancelled2 = true
+								break
+							end
+						end
+					end
+				end))
+
 				v143 = function(p268, p269)
+					if p268 == "rbc" and stepCogmowerDodge(u65, p269 and p269.cogmowerOtherHazards) then
+						return true
+					end
 					table.clear(t1.context)
 
 					if p269 then
@@ -46383,6 +46510,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 							t120[k] = v
 						end
 
+						local cogmowerOtherHazards = table.clone(t120)
 						local v1693, v1694, v1695 = pairs(t11.FlyingEntities)
 
 						for k, v in v1693, v1694, v1695 do
@@ -46413,9 +46541,11 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 
 										if v1702 and v1702 == t116[1] then
 											t120[k2.Part] = 15
+											if k ~= "Cogmower" then cogmowerOtherHazards[k2.Part] = 15 end
 
 											if k2.Moving and k2.PosNext then
 												v1575(t120, k2.Pos, k2.PosNext, 10)
+												if k ~= "Cogmower" then v1575(cogmowerOtherHazards, k2.Pos, k2.PosNext, 10) end
 											end
 										end
 									end
@@ -46427,6 +46557,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 
 						for k in v1703, v1704, v1705 do
 							v1575(t120, k.Start, k.EndPos, 10)
+							v1575(cogmowerOtherHazards, k.Start, k.EndPos, 10)
 						end
 
 						if t116[1] ~= u65 then
@@ -46437,6 +46568,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 							t6.status(true, "RBC: Farming" .. (t117 and " " .. t117[1] .. " Pollen" or v1620 and " Goo in" or ""), t116[1])
 						end
 
+						t114.cogmowerOtherHazards = next(cogmowerOtherHazards) and cogmowerOtherHazards or nil
 						t114.avoid = next(t120) and t120 or nil
 						v143("rbc", t114)
 
