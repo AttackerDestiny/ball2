@@ -1147,6 +1147,7 @@ do
 					},
 					rbc = {
 						cogmowerdodgerange = 16,
+						cogmowercircles = true,
 						enabled = false,
 						preset = "Red",
 						buydrives = false,
@@ -45111,6 +45112,82 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					return true
 				end
 
+				-- Adornments draw world-space rings without adding collision geometry.
+				local circleFolder = instanceNew("Folder")
+				circleFolder.Name = "CogmowerDodgeCircles"
+				circleFolder.Parent = ScreenGui
+				local mowerCircles = {}
+				local playerCircle
+				local function destroyCircle(circle)
+					if circle then
+						for _, segment in ipairs(circle) do segment:Destroy() end
+					end
+				end
+				local function drawCircle(circle, center, radius, color)
+					circle = circle or {}
+					for index = 1, 48 do
+						local first = (index - 1) * math.pi / 24
+						local second = index * math.pi / 24
+						local a = center + Vector3.new(math.cos(first) * radius, 0, math.sin(first) * radius)
+						local b = center + Vector3.new(math.cos(second) * radius, 0, math.sin(second) * radius)
+						local segment = circle[index]
+						if not segment then
+							segment = instanceNew("BoxHandleAdornment")
+							segment.Adornee = workspace.Terrain
+							segment.AlwaysOnTop = true
+							segment.ZIndex = 1
+							segment.Transparency = 0.15
+							segment.Parent = circleFolder
+							circle[index] = segment
+						end
+						segment.Color3 = color
+						segment.Size = Vector3.new(0.12, 0.08, (b - a).Magnitude + 0.03)
+						segment.CFrame = CFrame.lookAt((a + b) / 2, b)
+					end
+					return circle
+				end
+				local lastCircleUpdate = 0
+				t10:Add("cogmowerRangeCircles", RunService.Heartbeat:Connect(function()
+					if os.clock() - lastCircleUpdate < 0.08 then return end
+					lastCircleUpdate = os.clock()
+					local visible = t12 and t12.rbc.enabled and t12.rbc.cogmowercircles ~= false
+						and HumanoidRootPart and HumanoidRootPart.Parent and Humanoid and Humanoid.Health > 0
+					local active = {}
+					local count = 0
+					if visible and t11 then
+						local radius = math.clamp(tonumber(t12.rbc.cogmowerdodgerange) or 16, 8, 40)
+						for mower in pairs(t11.FlyingEntities.Cogmower or {}) do
+							if mower.Alive and typeof(mower.Pos) == "Vector3"
+								and (mower.Pos - HumanoidRootPart.Position).Magnitude < 150 then
+								local field = v67(mower.Pos)
+								local zone = field and workspace.FlowerZones:FindFirstChild(field)
+								local y = zone and zone.Position.Y + 0.2 or HumanoidRootPart.Position.Y - 3
+								local center = Vector3.new(mower.Pos.X, y, mower.Pos.Z)
+								mowerCircles[mower] = drawCircle(mowerCircles[mower], center, radius, Color3.fromRGB(255, 65, 65))
+								active[mower] = true
+								count += 1
+							end
+						end
+					end
+					for mower, circle in pairs(mowerCircles) do
+						if not active[mower] then
+							destroyCircle(circle)
+							mowerCircles[mower] = nil
+						end
+					end
+					if count > 0 then
+						local position = HumanoidRootPart.Position
+						local field = v67(position)
+						local zone = field and workspace.FlowerZones:FindFirstChild(field)
+						local center = Vector3.new(position.X, zone and zone.Position.Y + 0.25 or position.Y - 3, position.Z)
+						playerCircle = drawCircle(playerCircle, center, 2, Color3.fromRGB(255, 230, 35))
+					else
+						destroyCircle(playerCircle)
+						playerCircle = nil
+					end
+					ScreenGui:SetAttribute("CogmowerCircleCount", count)
+				end))
+
 				local lastCogmowerCheck = 0
 				t10:Add("cogmowerDodgeWake", RunService.Heartbeat:Connect(function()
 					if not t1 or not t11 or not HumanoidRootPart or not t1.task1 or t1.task1.name ~= "rbc"
@@ -66946,6 +67023,7 @@ do
 	rbc.cogmowerdodgerange = v3821("Cogmower Dodge Distance (studs)", roboBearChallenge, nil, 8, 40, rbc3, "cogmowerdodgerange", {
 		Left = true
 	})
+	rbc.cogmowercircles = v3818("Show Cogmower Dodge Circles", roboBearChallenge, nil, rbc3, "cogmowercircles")
 	rbc.precise = v3818("Maintain 10x Precision", roboBearChallenge, v4840, rbc3, "precise", {
 		Remote = true
 	})
@@ -69016,6 +69094,7 @@ do
 		t5.ToggleSwitch(rbc2.precise, rbc3.precise)
 		t5.SetSlider(rbc2.precisemin, rbc3.precisemin)
 		t5.SetSlider(rbc2.cogmowerdodgerange, math.clamp(tonumber(rbc3.cogmowerdodgerange) or 16, 8, 40))
+		t5.ToggleSwitch(rbc2.cogmowercircles, rbc3.cogmowercircles ~= false)
 		t5.ToggleSwitch(rbc2.rerollbees, rbc3.rerollbees)
 		t5.SetSlider(rbc2.rerollbeesmax, rbc3.rerollbeesmax)
 		t5.ToggleSwitch(rbc2.goldcog, rbc3.goldcog)
