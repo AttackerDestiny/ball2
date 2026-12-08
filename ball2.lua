@@ -38,9 +38,9 @@ local function geniter(f, s, c)
 end
 
 -- Predict closest approach in the horizontal plane, rather than following a fixed route.
-local function planCogmowerEscape(position, speed, threats, insideField, previous)
+local function planCogmowerEscape(position, speed, threats, insideField, previous, dodgeRange)
 	local horizon = 0.65
-	local radius = 16
+	local radius = math.clamp(tonumber(dodgeRange) or 16, 8, 40)
 	local function clearance(destination)
 		local travel = destination - position
 		local duration = math.min(horizon, travel.Magnitude / math.max(speed, 1))
@@ -59,7 +59,7 @@ local function planCogmowerEscape(position, speed, threats, insideField, previou
 	local idleClearance = clearance(position)
 	if idleClearance > 5 then return nil, false end
 	local best, bestScore, bestClearance
-	for _, distance in ipairs({ 10, 18, 26 }) do
+	for _, distance in ipairs({ radius * 0.625, radius * 1.125, radius * 1.625 }) do
 		for index = 0, 23 do
 			local angle = index * math.pi / 12
 			local destination = position + Vector3.new(math.cos(angle) * distance, 0, math.sin(angle) * distance)
@@ -1146,6 +1146,7 @@ do
 						priorityfields = false
 					},
 					rbc = {
+						cogmowerdodgerange = 16,
 						enabled = false,
 						preset = "Red",
 						buydrives = false,
@@ -45088,7 +45089,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 							or math.abs(localPoint.Z) > math.max(0, zone.Size.Z / 2 - 5) then return false end
 						return not otherHazards or not v122(point, otherHazards)
 					end
-					local target, boxedIn = planCogmowerEscape(position, Humanoid.WalkSpeed, threats, insideField, dodgeTarget)
+					local target, boxedIn = planCogmowerEscape(position, Humanoid.WalkSpeed, threats, insideField, dodgeTarget, t12.rbc.cogmowerdodgerange)
 					if jumpStartedAt and now - jumpStartedAt > 0.18 and not gliderAttempted
 						and Humanoid.FloorMaterial == Enum.Material.Air then
 						if not Character:FindFirstChild("Glider") then Humanoid.Jump = true end
@@ -45118,7 +45119,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					for mower in pairs(t11.FlyingEntities.Cogmower or {}) do
 						if mower.Alive and typeof(mower.Pos) == "Vector3" then
 							local delta = mower.Pos - HumanoidRootPart.Position
-							if Vector3.new(delta.X, 0, delta.Z).Magnitude < 32 then
+							if Vector3.new(delta.X, 0, delta.Z).Magnitude < math.clamp(tonumber(t12.rbc.cogmowerdodgerange) or 16, 8, 40) + 16 then
 								t1.context.cancelled2 = true
 								break
 							end
@@ -46540,7 +46541,8 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 										local v1702 = v67(k2.Pos)
 
 										if v1702 and v1702 == t116[1] then
-											t120[k2.Part] = 15
+											t120[k2.Part] = k == "Cogmower"
+												and math.clamp(tonumber(t12.rbc.cogmowerdodgerange) or 16, 8, 40) or 15
 											if k ~= "Cogmower" then cogmowerOtherHazards[k2.Part] = 15 end
 
 											if k2.Moving and k2.PosNext then
@@ -66941,6 +66943,9 @@ do
 	rbc.passcooldown = v3821("Purchase Cooldown (mins)", roboBearChallenge, v4840, 0, 120, rbc3, "passcooldown", {
 		Left = true
 	})
+	rbc.cogmowerdodgerange = v3821("Cogmower Dodge Distance (studs)", roboBearChallenge, nil, 8, 40, rbc3, "cogmowerdodgerange", {
+		Left = true
+	})
 	rbc.precise = v3818("Maintain 10x Precision", roboBearChallenge, v4840, rbc3, "precise", {
 		Remote = true
 	})
@@ -69010,6 +69015,7 @@ do
 		t5.SetSlider(rbc2.passcooldown, rbc3.passcooldown)
 		t5.ToggleSwitch(rbc2.precise, rbc3.precise)
 		t5.SetSlider(rbc2.precisemin, rbc3.precisemin)
+		t5.SetSlider(rbc2.cogmowerdodgerange, math.clamp(tonumber(rbc3.cogmowerdodgerange) or 16, 8, 40))
 		t5.ToggleSwitch(rbc2.rerollbees, rbc3.rerollbees)
 		t5.SetSlider(rbc2.rerollbeesmax, rbc3.rerollbeesmax)
 		t5.ToggleSwitch(rbc2.goldcog, rbc3.goldcog)
