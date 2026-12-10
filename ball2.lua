@@ -688,6 +688,7 @@ do
 						precisemarkstand = false,
 						showers = true,
 						clouds = true,
+						farmfireflies = false,
 						balloons = false,
 						ignorehoney = true,
 						farmposenabled = false,
@@ -40227,6 +40228,7 @@ do
 			end
 
 			t10.clouds = function(p161)
+				p161 = p161 or t12.combat.windy
 				if not p161 or t10:Get("clouds") then
 					if not p161 then
 						t10:Cancel("clouds")
@@ -49413,6 +49415,206 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					return
 				end, nil, "mondo")
 			end
+		end
+
+		do
+			-- Ported from Atlas v1.0: shared NPC tracking, Windy phases and Firefly visits.
+			local windy, fireflies, windyHazards = {}, {}, {}
+			local function npcPosition(npc)
+				if npc:IsA("BasePart") then return npc.Position end
+				local root = npc:FindFirstChild("HumanoidRootPart") or npc.PrimaryPart
+				return root and root.Position
+			end
+			local function nightTime()
+				return Lighting.ClockTime >= 19 or Lighting.ClockTime <= 5
+			end
+			local function rbcRunning()
+				local stats = u60(ClientStatCache.Get)
+				local challenge = stats and stats.RoboChallenges and stats.RoboChallenges.ActiveChallenge
+				return challenge and challenge.RoundState == "Running"
+			end
+			local function allowedField(field)
+				return field and t13[field] and (field ~= "Coconut Field" or not v137("CoconutCrab"))
+			end
+			local function trackNpc(npc)
+				if npc.Name == "Windy" then windy[npc] = true
+				elseif npc.Name == "Firefly" then fireflies[npc] = true end
+			end
+			local function watchNpcBees()
+				local enabled = t12.combat.windy or t12.autofarm.farmfireflies
+				if not enabled then
+					t10:Cancel("windynpcbees")
+					t10:Cancel("windynpcbees2")
+					table.clear(windy)
+					table.clear(fireflies)
+				elseif not t10:Get("windynpcbees") then
+					local folder = workspace:FindFirstChild("NPCBees")
+					if not folder then return end
+					t10:Add("windynpcbees", folder.ChildAdded:Connect(trackNpc))
+					t10:Add("windynpcbees2", folder.ChildRemoved:Connect(function(npc)
+						windy[npc], fireflies[npc] = nil, nil
+					end))
+					for _, npc in ipairs(folder:GetChildren()) do trackNpc(npc) end
+				end
+			end
+			local function watchWindyHazards()
+				local function track(part)
+					if (part.Name == "Gust" or part.Name == "TornadoInstance") and part:IsA("BasePart") then
+						windyHazards[part] = true
+						t18.avoid[part] = 22
+					end
+				end
+				if not t12.combat.windy then
+					t10:Cancel("windyhazards")
+					t10:Cancel("windyhazards2")
+					for part in pairs(windyHazards) do t18.avoid[part] = nil end
+					table.clear(windyHazards)
+				elseif not t10:Get("windyhazards") then
+					local particles = workspace:FindFirstChild("Particles")
+					if not particles then return end
+					t10:Add("windyhazards", particles.ChildAdded:Connect(track))
+					t10:Add("windyhazards2", particles.ChildRemoved:Connect(function(part)
+						if windyHazards[part] then
+							windyHazards[part], t18.avoid[part] = nil, nil
+						end
+					end))
+					for _, part in ipairs(particles:GetChildren()) do track(part) end
+				end
+			end
+			t3.windy = function()
+				watchNpcBees()
+				watchWindyHazards()
+				t10.clouds(t12.autofarm.clouds or t12.combat.windy)
+				t1:Cancel("windy", t12.combat.windy, t1.task1, "cancelled")
+			end
+			t3.fireflies = function()
+				watchNpcBees()
+				t1:Cancel("fireflies", t12.autofarm.farmfireflies, t1.task1, "cancelled")
+			end
+			local function windyMob(field)
+				for mob in pairs(t18.windymob) do
+					local root = mob:FindFirstChild("HumanoidRootPart")
+					local level = mob:FindFirstChild("Level")
+					local value = level and tonumber(level.Value) or tonumber(string.match(mob.Name, "%d+"))
+					if mob.Parent and root and value and (not field or v67(root.Position) == field) then
+						return value >= (tonumber(t12.combat.windymin) or 1)
+							and value <= (tonumber(t12.combat.windymax) or 25), mob
+					end
+				end
+				return false, nil
+			end
+			local function windyCloud(position)
+				for cloud, data in pairs(t18.cloud) do
+					if cloud.Parent and data.Plane.Parent and (position - data.Plane.Position).Magnitude < 10 then
+						return true
+					end
+				end
+				return false
+			end
+			t1:Add("windy", function(context)
+				if not t12.combat.windy or rbcRunning() then return end
+				watchNpcBees()
+				for npc in pairs(windy) do
+					local position = npcPosition(npc)
+					local field = position and v67(position)
+					local eligible, mob = windyMob(field)
+					if not npc.Parent or not allowedField(field) or (mob and not eligible)
+						or not (eligible or position and windyCloud(position)) then continue end
+					t6.log("Windy Bee: Found in", field)
+					local lastField = field
+					local missingSince, cloudSince
+					while npc.Parent and t12.combat.windy and not context.cancelled and Humanoid.Health > 0 do
+						position = npcPosition(npc)
+						if not position then break end
+						field = v67(position)
+						if field and not allowedField(field) then break end
+						eligible, mob = windyMob(field or lastField)
+						if mob and not eligible then break end
+						if not field then
+							missingSince = missingSince or os.clock()
+							if os.clock() - missingSince > 25 then break end
+						else
+							missingSince = nil
+							if field ~= lastField then t6.log("Windy Bee: Found in", field) end
+							lastField = field
+						end
+						v123(lastField)
+						t6.status(nil, "Killing Windy Bee in", lastField)
+						if v67(HumanoidRootPart.Position) ~= lastField then
+							if not v133(context, workspace.FlowerZones[lastField].Position, lastField) then break end
+						end
+						local cloud = windyCloud(position)
+						if cloud and not mob then
+							cloudSince = cloudSince or os.clock()
+							if os.clock() - cloudSince > 6 then break end
+							Humanoid:MoveTo(Vector3.new(position.X, HumanoidRootPart.Position.Y, position.Z))
+						else
+							cloudSince = nil
+							local avoid = table.clone(t18.avoid)
+							local mondo = t18.mondo
+							local root = mondo and mondo:FindFirstChild("HumanoidRootPart")
+							if lastField == "Mountain Top Field" and root then avoid[root.Position] = 40 end
+							v143("windy", {
+								loot = true, avoid = avoid, ignorestatus = true, ignoreconvert = true,
+								ignoresprinklers = true, origin = not missingSince and position - Vector3.new(0, 15, 0) or nil,
+								range = not missingSince and (root and 58 or 50) or nil,
+								skipoverlap = root ~= nil,
+							})
+						end
+						RunService.Heartbeat:Wait()
+					end
+					return true
+				end
+				return
+			end)
+			local function findFirefly(seen)
+				local closest, distance
+				for npc in pairs(fireflies) do
+					local visited = seen and seen[npc]
+					local position = npcPosition(npc)
+					local velocity = npc:FindFirstChild("BodyVelocity")
+					if npc.Parent and position and velocity and velocity.Velocity == Vector3.zero
+						and (not visited or os.clock() - visited > 2) and allowedField(v67(position)) then
+						local d = (position - HumanoidRootPart.Position).Magnitude
+						if not distance or d < distance then closest, distance = npc, d end
+					end
+				end
+				return closest
+			end
+			t1:Add("fireflies", function(context)
+				if not t12.autofarm.farmfireflies or not nightTime() or rbcRunning() then return end
+				watchNpcBees()
+				local firefly = findFirefly()
+				if not firefly then return end
+				local seen = {}
+				local lastSeen = os.clock()
+				local field = v67(npcPosition(firefly))
+				t6.log("Fireflies: Found in", field)
+				while t12.autofarm.farmfireflies and nightTime() and not context.cancelled
+					and Humanoid.Health > 0 and os.clock() - lastSeen < 120 do
+					firefly = findFirefly(seen)
+					if firefly then
+						local position = npcPosition(firefly)
+						local nextField = v67(position)
+						if field ~= nextField then t6.log("Fireflies: Found in", nextField) end
+						field = nextField
+						v123(field)
+						t6.status(nil, "Farming Fireflies in", field)
+						if v67(HumanoidRootPart.Position) ~= field then
+							if not v133(context, workspace.FlowerZones[field].Position, field) then break end
+						end
+						if not v122(position, t18.avoid) then
+							u134(nil, context, position, 5, fireflies, firefly)
+						end
+						lastSeen = os.clock()
+						seen[firefly] = lastSeen
+					end
+					v123(field)
+					v143("fireflies", { loot = true, avoid = t18.avoid })
+					RunService.Heartbeat:Wait()
+				end
+				return true
+			end)
 		end
 
 		local function v2036(p328, p329)
@@ -58691,6 +58893,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			return
 		end, true, nil, { "ignoreprio" })
 		t1:Add("clouds", function(p482)
+			if not t12.autofarm.clouds then return end
 			for _, v in ipairs({
 				"Cloud Boost",
 				"Cloud Boost+"
@@ -64623,6 +64826,7 @@ do
 				t1.tasks.showers = nil
 			end
 		end, autofarm, "showers")
+		farming.farmfireflies = v3818("Farm Fireflies", farmSettings, t3.fireflies, autofarm, "farmfireflies")
 		farming.clouds = v3818("Farm Under Clouds", farmSettings, t10.clouds, autofarm, "clouds")
 		farming.balloons = v3818("Farm Under Balloons", farmSettings, function(p712)
 			t10.balloons(p712)
@@ -65170,8 +65374,7 @@ do
 
 		local windyBee = v3816("Windy Bee", Combat, v4569)
 
-		v3814("This is not done yet", windyBee)
-		combat.windy = v3818("Auto Kill Windy Bee", windyBee, nil, combat2, "windy")
+		combat.windy = v3818("Auto Kill Windy Bee", windyBee, t3.windy, combat2, "windy")
 		combat.windymin = v3821("Min Level", windyBee, nil, 1, 25, combat2, "windymin", {
 			Left = true
 		})
@@ -68738,6 +68941,7 @@ do
 		t5.ToggleSwitch(farming.precisemark, autofarm.precisemark)
 		t5.ToggleSwitch(farming.precisemarkstand, autofarm.precisemarkstand)
 		t5.ToggleSwitch(farming.showers, autofarm.showers)
+		t5.ToggleSwitch(farming.farmfireflies, autofarm.farmfireflies == true)
 		t5.ToggleSwitch(farming.clouds, autofarm.clouds)
 		t5.ToggleSwitch(farming.balloons, autofarm.balloons)
 		t5.ToggleSwitch(farming.ignorehoney, autofarm.ignorehoney)
