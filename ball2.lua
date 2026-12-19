@@ -43653,7 +43653,7 @@ do
 					local crc = 0xFFFFFFFF
 					for i = 1, #bytes do
 						crc = bit32.bxor(bit32.rshift(crc, 8), honeyImageCrcTable[bit32.band(bit32.bxor(crc, bytes:byte(i)), 255)])
-						if i % 16384 == 0 then task.wait() end
+						if i % 131072 == 0 then task.wait() end
 					end
 					return string.pack(">I4", #data) .. bytes .. string.pack(">I4", bit32.bxor(crc, 0xFFFFFFFF))
 				end
@@ -43721,7 +43721,12 @@ do
                                 label(v,x+(w-n)/2,y,size,color,x+w)
                             end
                             local function panel(x,y,w,ht,title)
-                                rect(x,y,w,ht,rgb(48,46,48));rect(x+1,y+1,w-2,ht-2,rgb(33,31,33))
+                                for row=0,ht-1 do
+                                    local dy=math.max(8-row, row-(ht-9),0)
+                                    local inset=dy>0 and math.ceil(8-math.sqrt(math.max(0,64-dy*dy))) or 0
+                                    rect(x+inset,y+row,w-2*inset,1,rgb(48,46,48))
+                                    if row>0 and row<ht-1 then rect(x+inset+1,y+row,w-2*inset-2,1,rgb(33,31,33))end
+                                end
                                 if title then center(title,x,y+8,w,16)end
                             end
                             local function compact(n)
@@ -43860,8 +43865,15 @@ do
                             for i,k in ipairs({'comforting','motivating','satisfying','refreshing','invigorating'})do
                                 local x=rx+12+(i-1)*66
                                 local pct=math.clamp(tonumber(static[k])or 0,0,100)
-                                rect(x,819,58,7,rgb(63,63,68));rect(x,819,math.floor(58*pct/100),7,({blue,rgb(150,120,189),rgb(188,150,172),green,rgb(201,93,78)})[i])
-                                center(tostring(pct)..'%',x,834,58,14);center(k:sub(1,3):upper(),x,857,58,11,muted)
+                                local ink=({blue,rgb(150,120,189),rgb(188,150,172),green,rgb(201,93,78)})[i]
+                                for dy=-25,25 do for dx=-25,25 do
+                                    local radius=dx*dx+dy*dy
+                                    if radius<=625 and radius>=361 then
+                                        local fraction=(math.atan2(dy,dx)+math.pi/2)%(math.pi*2)/(math.pi*2)
+                                        rect(x+29+dx,837+dy,1,1,fraction<pct/100 and ink or rgb(63,63,68))
+                                    end
+                                end end
+                                center(tostring(pct)..'%',x,829,58,14,ink);center(k:sub(1,3):upper(),x,869,58,11,ink)
                             end
                             panel(rx,914,rw,143,'PLANTERS')
                             local planters=h.planters or{}
@@ -43927,7 +43939,7 @@ do
 						local a, b = 1, 0
 						for i = 1, #raw do
 							a = (a + raw:byte(i)) % 65521; b = (b + a) % 65521
-							if i % 16384 == 0 then task.wait() end
+							if i % 131072 == 0 then task.wait() end
 						end
 						local blocks = { string.char(120, 1) }
 						for offset = 1, #raw, 65535 do
@@ -45434,12 +45446,13 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 						Body = HttpService:JSONEncode(t106)
 					}, "Failed to send sticker index to dashboard:")
 				end
-				u35.sendgraph = function(p259, p260)
-					if t2.disconnect or (not t12.webhook.graph or t12.webhook.graphurl == "") and (not t12.webhook.dashboard or t12.webhook.key == "") then
+				u35.sendgraph = function(p259, p260, manualTest)
+					if t2.disconnect or not manualTest and (not t12.webhook.graph or t12.webhook.graphurl == "") and (not t12.webhook.dashboard or t12.webhook.key == "") then
 						return
 					end
 
-					local graph = p259.graph
+					local graph = p259.graph or v50(p259.default_graph)
+                    p259.graph = graph
 					local Value4 = LocalPlayer.CoreStats.Honey.Value
 
 					if not graph.honey_values["0"] then
@@ -45602,24 +45615,59 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 						graph.otherTime = t108.otherTime
 					end
 
-					if t12.webhook.graph and t12.webhook.graphurl ~= "" then
-						local snapshot = v50(t108)
-						t9:Add("graphsend", function()
-							local image, err = p259.renderImage({ history=snapshot })
-							if not image then t6.error("Failed to render graph image:",err);return end
-							local payload = HttpService:JSONEncode({ username="Atlas BSS",avatar_url=v151("icon.png"),embeds={ {
-								author={name=(p260 and "Atlas BSS" or "Webhook Test").." - "..identifyexecutor()},image={url="attachment://graph.png"}
-							} } })
-							local boundary="AtlasGraphBoundary"
-							local body="--"..boundary.."\r\nContent-Disposition: form-data; name=\"payload_json\"\r\n\r\n"..payload
-								.."\r\n--"..boundary.."\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"graph.png\"\r\nContent-Type: image/png\r\n\r\n"..image.."\r\n--"..boundary.."--\r\n"
-							local result,status=v49({Method="POST",Url=t12.webhook.graphurl,Headers={["Content-Type"]="multipart/form-data; boundary="..boundary},Body=body},"Failed to send graph:")
-							ScreenGui:SetAttribute("GraphWebhookState",result and "sent" or "failed")
-							ScreenGui:SetAttribute("GraphWebhookStatus",status or 0)
-						end)
-					end
+                    local graphUrl = t12.webhook.graphurl
+                    if manualTest and (type(graphUrl) ~= "string" or graphUrl == "") then graphUrl = t12.webhook.url end
+                    if (manualTest or t12.webhook.graph) and type(graphUrl) == "string" and graphUrl ~= "" then
+                        if p259.graphSending then
+                            t6.info("Graph report is already rendering or uploading")
+                        else
+                            p259.graphSending = true
+                            ScreenGui:SetAttribute("GraphWebhookState", "rendering")
+                            local snapshot = v50(t108)
+                            t6.info("Rendering graph report")
+                            t9:Add("graphsend", function()
+                                local ok, failure = pcall(function()
+                                    local image, err = p259.renderImage({history=snapshot})
+                                    assert(image, err)
+                                    local payload = HttpService:JSONEncode({username="Atlas BSS",embeds={{
+                                        author={name=manualTest and "Atlas Graph Test" or "Atlas BSS"},image={url="attachment://graph.png"}
+                                    }}})
+                                    local boundary="AtlasGraphBoundary"
+                                    local body="--"..boundary.."\r\nContent-Disposition: form-data; name=\"payload_json\"\r\n\r\n"..payload
+                                        .."\r\n--"..boundary.."\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"graph.png\"\r\nContent-Type: image/png\r\n\r\n"..image.."\r\n--"..boundary.."--\r\n"
+                                    ScreenGui:SetAttribute("GraphWebhookState", "uploading")
+                                    for attempt=1,2 do
+                                        local response=(request or http_request)({Method="POST",Url=graphUrl,Headers={["Content-Type"]="multipart/form-data; boundary="..boundary},Body=body})
+                                        local status=tonumber(response and response.StatusCode) or 0
+                                        ScreenGui:SetAttribute("GraphWebhookStatus",status)
+                                        if status>=200 and status<300 then
+                                            ScreenGui:SetAttribute("GraphWebhookState","sent")
+                                            t6.info("Graph report sent successfully")
+                                            return
+                                        end
+                                        if status==429 and attempt==1 then
+                                            local retry=5
+                                            pcall(function()retry=tonumber(HttpService:JSONDecode(response.Body).retry_after) or retry end)
+                                            retry=math.clamp(retry,1,120)
+                                            ScreenGui:SetAttribute("GraphWebhookState","rate limited")
+                                            t6.info("Graph webhook rate limited; retrying in",retry,"seconds")
+                                            task.wait(retry)
+                                        else error("Graph webhook returned HTTP "..status,0) end
+                                    end
+                                end)
+                                p259.graphSending=nil
+                                if not ok then
+                                    ScreenGui:SetAttribute("GraphWebhookState","failed")
+                                    t6.error("Failed to send graph report:",failure)
+                                end
+                            end)
+                        end
+                    elseif manualTest then
+                        ScreenGui:SetAttribute("GraphWebhookState","missing webhook")
+                        t6.error("Enter a Discord webhook URL in Graph Settings or Webhook before sending a test")
+                    end
 
-					if t12.webhook.dashboard and t12.webhook.key ~= "" and t2.dashboard then
+					if not manualTest and t12.webhook.dashboard and t12.webhook.key ~= "" and t2.dashboard then
 						t9:Add("graphsend2", function()
 							if not t108.statsold then
 								t108.statsold = t108.stats
@@ -68851,7 +68899,7 @@ do
 		end
 	end, webhook2, "graphurl")
 	v3817("Send Test", graphSettings, function()
-		u35:sendgraph()
+		u35:sendgraph(false, true)
 	end)
 
 	if v98 then
