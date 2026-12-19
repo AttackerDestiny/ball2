@@ -41612,7 +41612,6 @@ do
 					}
 				},
 				Dialog = function(p208, p209)
-					local IncrementDialogue = LocalPlayer.PlayerGui.Camera.Controllers.NPC.IncrementDialogue
 					local OptionFrame = p209.OptionFrame
 
 					local dialogStarted = os.clock()
@@ -41621,7 +41620,7 @@ do
 					local v899 = t30.rbc and os.clock() - t30.rbc < 0.1
 					local v900 = not v899
 					local v901 = v899
-					local claimDialog = not v899 and t12.autoquest.enabled and t30.claimingQuest and os.clock() - t30.claimingQuest < 5
+					local claimDialog = not v899 and t12.autoquest.enabled and t30.claimingQuest
                     if claimDialog then v900, v901 = false, true end
 
 					if v899 and not (string.find(p209.TextBox.Text, "BEEP", 1, true) or string.find(p209.TextBox.Text, "Welcome User", 1, true)) then
@@ -41643,27 +41642,29 @@ do
                         if not p209.Visible then break end
                         if os.clock() < nextAdvance then continue end
                         nextAdvance = os.clock() + 0.15
-						if OptionFrame.Visible then
-							local Option3 = not v901 and (OptionFrame.Option3.Visible and OptionFrame.Option3 or OptionFrame.Option2.Visible and OptionFrame.Option2) or OptionFrame.Option1
-
-							if v900 then
-								for _, child in ipairs(OptionFrame:GetChildren()) do
-									if child:IsA("TextButton") and child.Visible then
-										if string.find(child.Text, "Cancel", 1, true) then
-											Option3 = child
-
-											break
-										end
-									end
-								end
-							elseif v901 and string.find(Option3.Text, "Present", 1, true) and OptionFrame.Option2.Visible then
-								Option3 = OptionFrame.Option2
-							end
-
-							u60(firesignal, Option3.MouseButton1Click)
-						else
-							u60(IncrementDialogue.Invoke, IncrementDialogue)
-						end
+                        local function visibleOption(name)
+                            local button = OptionFrame:FindFirstChild(name)
+                            return OptionFrame.Visible and button and button.Visible and button or nil
+                        end
+                        local first, second, third = visibleOption("Option1"), visibleOption("Option2"), visibleOption("Option3")
+                        local option = v901 and (first or second or third) or (third or second or first)
+                        if option then
+                            if v900 then
+                                for _, child in ipairs(OptionFrame:GetChildren()) do
+                                    if child:IsA("TextButton") and child.Visible and child.Text:lower():find("cancel",1,true) then option=child;break end
+                                end
+                            elseif v901 and option.Text:find("Present",1,true) and second then option=second end
+                            u60(firesignal, option.MouseButton1Click)
+                        else
+                            -- The container can stay visible throughout a text page while all options are hidden.
+                            -- Advance the current NPC controller, rather than clicking an invisible Option1.
+                            local camera = LocalPlayer.PlayerGui:FindFirstChild("Camera")
+                            local controllers = camera and camera:FindFirstChild("Controllers")
+                            local npc = controllers and controllers:FindFirstChild("NPC")
+                            local increment = npc and npc:FindFirstChild("IncrementDialogue")
+                            if not increment then error("NPC dialogue controller is unavailable",0) end
+                            u60(increment.Invoke, increment)
+                        end
 					end
 					if p209.Visible and os.clock() - dialogStarted >= 20 then
 						local cancelButton
