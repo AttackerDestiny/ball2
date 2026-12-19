@@ -785,9 +785,14 @@ do
 						snail = false,
 						snail2 = false,
 						snailold = false,
+						sb = false, sb2 = false, sbold = false,
 						moon = false,
 						star = false,
 						rolldouble = false
+					},
+					stickbug = {
+						enabled = false, circle = true, totem = true, loot = false,
+						spawn = false, tickets = false, maintain = false
 					},
 					assist = {
 						enabled = false,
@@ -39946,7 +39951,8 @@ do
 										"snail",
 										"Shell Amulet",
 										t8.combat.snailamulet
-									}
+									},
+									{ "sb", "Stick Bug Amulet", t8.combat.sbamulet }
 								}) do
 									if string.find(Type2, v[2], 1, true) then
 										local v690 = t12.amulet[v[1] .. "2"]
@@ -49416,6 +49422,273 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 				end, nil, "mondo")
 			end
 		end
+
+		do
+			-- Stick Bug behavior from Atlas v1.0, using Rewrite's scheduler and movement.
+			local totems, pollenBars, spinners = {}, {}, {}
+			local platform
+			local nextSpawn, circleStep = 0, 0
+			local offsets = { Vector3.new(-20, 20, 0), Vector3.new(0, 20, -20), Vector3.new(20, 20, 0), Vector3.new(0, 20, 20) }
+			local function clearPlatform()
+				if platform then platform:Destroy(); platform = nil end
+			end
+			t10:Add("stickbugcleanup", ScreenGui.Destroying:Connect(clearPlatform))
+			local function watchParticles()
+				local function added(particle)
+					if not t12.stickbug.enabled then return end
+					if particle.Name == "StickBugTotem" then totems[particle] = true
+					elseif particle.Name == "PollenHealthBar" and particle:IsA("BasePart") then pollenBars[particle] = true
+					elseif particle.Name == "Spinner" then
+						local part = particle:FindFirstChild("Part") or particle:WaitForChild("Part", 0.25)
+						if t12 and t12.stickbug.enabled and particle.Parent and part and part:IsA("BasePart") then
+							spinners[particle] = part; t18.avoid[part] = 20
+						end
+					end
+				end
+				if not t12.stickbug.enabled then
+					t10:Cancel("stickbugparticles"); t10:Cancel("stickbugparticles2")
+					for _, part in pairs(spinners) do t18.avoid[part] = nil end
+					table.clear(totems); table.clear(pollenBars); table.clear(spinners)
+				elseif not t10:Get("stickbugparticles") then
+					local particles = workspace:FindFirstChild("Particles")
+					if not particles then return end
+					t10:Add("stickbugparticles", particles.ChildAdded:Connect(added))
+					t10:Add("stickbugparticles2", particles.ChildRemoved:Connect(function(particle)
+						totems[particle], pollenBars[particle] = nil, nil
+						local part = spinners[particle]
+						if part then t18.avoid[part] = nil; spinners[particle] = nil end
+					end))
+					for _, particle in ipairs(particles:GetChildren()) do added(particle) end
+				end
+			end
+			t3.stickbug = function()
+				watchParticles(); nextSpawn = 0
+				if not t12.stickbug.enabled then clearPlatform() end
+				t1:Cancel("stickbug", t12.stickbug.enabled, t1.task1, "cancelled")
+			end
+			local function challengeInfo()
+				local screen = LocalPlayer.PlayerGui:FindFirstChild("ScreenGui")
+				local info = screen and screen:FindFirstChild("ChallengeInfo")
+				return info and info:FindFirstChild("SBChallengeInfo")
+			end
+			local function active(info)
+				return info and info.Visible and info.Position.X.Scale < 0.9
+			end
+			local function running(context, info)
+				return t12 and t12.stickbug.enabled and not context.cancelled and Humanoid and Humanoid.Health > 0 and active(info)
+			end
+			local function targetField(info)
+				local target = info and info:FindFirstChild("TargetValue")
+				if not target then return end
+				local match
+				for field in pairs(t13) do
+					if string.find(target.Text, field, 1, true) and (not match or #field > #match) then match = field end
+				end
+				return match
+			end
+			local function rootInField(field, bossOnly)
+				for monster in pairs(t18.stickbug) do
+					local root = monster:FindFirstChild("HumanoidRootPart")
+					if monster.Parent and root and (not bossOnly or string.find(monster.Name, "Stick Bug", 1, true))
+						and v67(root.Position) == field then return root end
+				end
+			end
+			local function goToField(context, field)
+				local zone = workspace.FlowerZones:FindFirstChild(field)
+				if not zone then return false end
+				v123(field)
+				if v67(HumanoidRootPart.Position) ~= field or math.abs(HumanoidRootPart.Position.Y - zone.Position.Y) > 12 then
+					return v133(context, zone.Position + Vector3.new(0, 3, 0), field)
+				end
+				return true
+			end
+			local function avoidance(field)
+				local avoid = table.clone(t18.avoid)
+				local mondo = field == "Mountain Top Field" and t18.mondo
+				local root = mondo and mondo:FindFirstChild("HumanoidRootPart")
+				if root then avoid[root.Position] = 40 end
+				return avoid
+			end
+			local function lootField(context, info, field, seconds, finished)
+				local started = os.clock()
+				while t12 and t12.stickbug.enabled and not context.cancelled and Humanoid.Health > 0
+					and (finished or active(info)) and os.clock() - started < seconds do
+					if not goToField(context, field) then break end
+					v143("stickbug", { loot = true, loot2 = true, avoid = avoidance(field), ignorestatus = true })
+					RunService.Heartbeat:Wait()
+				end
+			end
+			local function destroyTotems(context, info)
+				if not t12.stickbug.totem then return end
+				for totem in pairs(totems) do
+					if not running(context, info) then return end
+					local part = totem:FindFirstChild("Part")
+					local field = part and part:IsA("BasePart") and v67(part.Position)
+					if field and t13[field] then
+						clearPlatform(); t6.status(nil, "Destroying Stick Bug Totem in", field)
+						local started = os.clock()
+						while running(context, info) and t12.stickbug.totem and totem.Parent and part.Parent and os.clock() - started < 180 do
+							if not goToField(context, field) then return end
+							v143("stickbug", { skipoverlap = true, avoid = avoidance(field), ignorestatus = true })
+							RunService.Heartbeat:Wait()
+						end
+						if running(context, info) and t12.stickbug.loot and (not totem.Parent or not part.Parent) then lootField(context, info, field, 6) end
+					end
+				end
+			end
+			local function maintainBlessing()
+				if not t12.stickbug.maintain then return false end
+				local tile = u60(BuffTile.GetBuffTile, "Nymph Blessing")
+				local bg = tile and tile.Obj and tile.Obj:FindFirstChild("BG")
+				local text = bg and bg:FindFirstChild("Text")
+				local bar = bg and bg:FindFirstChild("Bar")
+				return text and bar and text.Text == "x250" and bar.Size.Y.Scale >= 0.1
+			end
+			local function parseCooldown(text)
+				local duration = string.match(text, "%(([^)]+)%)")
+				if not duration then return end
+				local parts = {}
+				for number in string.gmatch(duration, "%d+") do table.insert(parts, tonumber(number)) end
+				if #parts == 0 or #parts > 4 then return end
+				local seconds, units = 0, { 1, 60, 3600, 86400 }
+				for i = #parts, 1, -1 do seconds += parts[i] * units[#parts - i + 1] end
+				return seconds
+			end
+			local function press(button)
+				if button and button.Visible and button:IsA("GuiButton") then u60(firesignal, button.MouseButton1Click) end
+			end
+			local function startChallenge(context, info)
+				local cfg = t12.stickbug
+				if not cfg.spawn or os.clock() < nextSpawn or maintainBlessing() then return end
+				local stats = u60(ClientStatCache.Get)
+				local freeEntry = stats and stats.SystemTimes and tonumber(stats.SystemTimes.StickBugFreeEntry)
+				if not cfg.tickets and freeEntry then
+					local remaining = 129600 - (workspace:GetServerTimeNow() - freeEntry)
+					if remaining > 0 then nextSpawn = os.clock() + remaining; return end
+				end
+				local npcs = workspace:FindFirstChild("NPCs")
+				local npc = npcs and npcs:FindFirstChild("Stick Bug")
+				local npcPlatform = npc and npc:FindFirstChild("Platform")
+				if not npcPlatform then return end
+				if v142(context, "Stick Bug") then return true end
+				nextSpawn = os.clock() + 15
+				t6.status(nil, "Starting Stick Bug Challenge")
+				if not v133(context, npcPlatform.Position, "Stick Bug") then return true end
+				u60(t11.NPCsButton, LocalPlayer, npc)
+				local dialog, started = t24.Dialog, os.clock()
+				while not dialog.Visible and not context.cancelled and os.clock() - started < 2 do RunService.Heartbeat:Wait() end
+				if not dialog.Visible or context.cancelled then return true end
+				local question = LocalPlayer.PlayerGui.ScreenGui:FindFirstChild("QuestionBox")
+				local greeted, selectedChallenge = false, false
+				started = os.clock()
+				while t12.stickbug.enabled and not context.cancelled and not active(info) and os.clock() - started < 8 do
+					if question and question.Visible then
+						local box = question:FindFirstChild("Box")
+						press(box and box:FindFirstChild(cfg.tickets and "YesButton" or "NoButton"))
+					elseif dialog.Visible then
+						local options = dialog.OptionFrame
+						if not greeted and string.find(dialog.TextBox.Text, "Hey there", 1, true) then greeted = true end
+						if options.Visible then
+							if not greeted and not selectedChallenge and options.Option2.Visible then
+								selectedChallenge = true; press(options.Option2)
+							elseif greeted then
+								if options.Option1.TextTransparency == 0 then press(options.Option1)
+								elseif cfg.tickets then press(options.Option2)
+								else
+									nextSpawn = os.clock() + (parseCooldown(options.Option1.Text) or 60)
+									press(options.Option3); return true
+								end
+							else
+								press(options.Option3)
+								t6.error("Stick Bug challenge dialog unavailable; finish the introductory dialog first")
+								return true
+							end
+						else
+							local increment = LocalPlayer.PlayerGui.Camera.Controllers.NPC.IncrementDialogue
+							u60(increment.Invoke, increment)
+						end
+					end
+					task.wait(0.1)
+				end
+				return true
+			end
+			local function fight(context, info)
+				local field, began = targetField(info), os.clock()
+				while running(context, info) and os.clock() - began < 600 do
+					destroyTotems(context, info)
+					if not running(context, info) then break end
+					local nextField = targetField(info)
+					if nextField and field and nextField ~= field then
+						clearPlatform()
+						local changed = os.clock()
+						-- Wait for v1.0's transition trap before leaving the previous field.
+						while running(context, info) and not Character:FindFirstChild("Splinter Trap") and os.clock() - changed < 4 do RunService.Heartbeat:Wait() end
+						local trapped = os.clock()
+						while running(context, info) and Character:FindFirstChild("Splinter Trap") and os.clock() - trapped < 30 do RunService.Heartbeat:Wait() end
+						if t12.stickbug.loot and running(context, info) then lootField(context, info, field, 10) end
+						while running(context, info) and os.clock() - changed < 6 do RunService.Heartbeat:Wait() end
+					end
+					field = nextField or field
+					if not running(context, info) then break end
+					if not field then RunService.Heartbeat:Wait(); continue end
+					v123(field); t6.status(nil, "Doing Stick Bug Challenge in", field)
+					local boss = rootInField(field, true)
+					local enemy = boss or rootInField(field)
+					if enemy then
+						if not platform then
+							platform = instanceNew("Part"); platform.Name = "AtlasStickBugPlatform"
+							platform.Anchored = true; platform.CanCollide = true
+							platform.Transparency = 1; platform.Size = Vector3.new(200, 1, 200); platform.Parent = workspace
+						end
+						local zone = workspace.FlowerZones[field]
+						local center = boss and boss.Position.Y < 300 and boss.Position or zone.Position
+						local offset = Vector3.new(0, 20, 25)
+						if t12.stickbug.circle then circleStep = circleStep % #offsets + 1; offset = offsets[circleStep] end
+						platform.Position = center + offset
+						local destination = platform.Position + Vector3.new(0, 4, 0)
+						if t12.stickbug.circle or (HumanoidRootPart.Position - destination).Magnitude > 10 then
+							if not v131(context, destination) then break end
+						end
+						local combat = t12.combat
+						local stingers = combat.stingers and combat.stingers2 and combat.stingers2["Stick Bug"]
+						local starsaw = combat.starsaw and combat.starsaw2 and combat.starsaw2["Stick Bug"]
+						if stingers or starsaw then u140({ Skip = true, Stingers = stingers, Starsaw = starsaw }) end
+						if not t12.stickbug.circle then
+							v143("stickbug", { origin = platform.Position, loot = true, range = 30, ignoreflower = true,
+								ignorefield = true, checkheight = true, ignoreconvert = true, ignoresprinklers = true, ignorestatus = true })
+						end
+					else
+						clearPlatform()
+						if not goToField(context, field) then break end
+						local options = { skipoverlap = true, avoid = avoidance(field), ignorestatus = true }
+						for bar in pairs(pollenBars) do
+							if bar.Parent and v67(bar.Position) == field then options.origin = bar.Position; options.range = 20; break end
+						end
+						v143("stickbug", options)
+					end
+					RunService.Heartbeat:Wait()
+				end
+				clearPlatform()
+				if field and t12.stickbug.loot and not active(info) and not context.cancelled then lootField(context, info, field, 6, true) end
+				return true
+			end
+			t1:Add("stickbug", function(context)
+				if not t12.stickbug.enabled or t12.vars.movement ~= "Tween" then return end
+				local stats = u60(ClientStatCache.Get)
+				local rbc = stats and stats.RoboChallenges and stats.RoboChallenges.ActiveChallenge
+				if rbc and rbc.RoundState == "Running" then return end
+				watchParticles()
+				local info = challengeInfo()
+				if not info then return end
+				if not active(info) then return startChallenge(context, info) end
+				if v142(context, "Stick Bug") then return true end
+				local ok, result = pcall(fight, context, info)
+				clearPlatform()
+				if not ok then error(result, 0) end
+				return result
+			end)
+		end
+
 
 		do
 			-- Ported from Atlas v1.0: shared NPC tracking, Windy phases and Firefly visits.
@@ -65413,6 +65686,25 @@ do
 			Left = true
 		})
 
+		local stickBugChallenge = v3816("Stick Bug Challenge", Combat, v4569)
+		local stickbug = t12.stickbug
+		combat.stickbug = v3818("Auto Stick Bug", stickBugChallenge, t3.stickbug, stickbug, "enabled", {
+			Tooltip = "Enable Auto Farm and use Tween movement"
+		})
+		combat.stickbugcircle = v3818("Tween In Circle", stickBugChallenge, nil, stickbug, "circle", {
+			Tooltip = "Avoid Stick Nymphs launching up and killing you"
+		})
+		combat.stickbugtotem = v3818("Destroy Totems", stickBugChallenge, nil, stickbug, "totem")
+		combat.stickbugloot = v3818("Collect Loot", stickBugChallenge, nil, stickbug, "loot")
+		combat.stickbugspawn = v3818("Auto Spawn", stickBugChallenge, t3.stickbug, stickbug, "spawn")
+		combat.stickbugtickets = v3818("Use Tickets", stickBugChallenge, t3.stickbug, stickbug, "tickets")
+		combat.stickbugmaintain = v3818("Maintain Nymph Blessing", stickBugChallenge, t3.stickbug, stickbug, "maintain")
+		combat.sbamulet = v3818("Auto Stick Bug Amulet", stickBugChallenge, nil, amulet, "sb")
+		combat.sbamuletold = v3818("Auto Keep Old", stickBugChallenge, function(enabled)
+			if enabled and not amulet.sb2 then amulet.sb2 = {} end
+		end, amulet, "sbold")
+		v3823("Configure Amulet", "Stick Bug Amulet", stickBugChallenge, amulet, "sb2")
+
 		local antChallenge = v3816("Ant Challenge", Combat, v4569)
 
 		combat.ant = v3818("Auto Ant Challenge", antChallenge, t3.antchallenge, combat2, "ant")
@@ -69059,6 +69351,15 @@ do
 		t5.SetSlider(combat.mondotime, combat2.mondotime)
 		t5.ToggleSwitch(combat.mondoprep, combat2.mondoprep)
 		t5.SetSlider(combat.mondopreptime, combat2.mondopreptime)
+		t5.ToggleSwitch(combat.stickbug, t12.stickbug.enabled)
+		t5.ToggleSwitch(combat.stickbugcircle, t12.stickbug.circle)
+		t5.ToggleSwitch(combat.stickbugtotem, t12.stickbug.totem)
+		t5.ToggleSwitch(combat.stickbugloot, t12.stickbug.loot)
+		t5.ToggleSwitch(combat.stickbugspawn, t12.stickbug.spawn)
+		t5.ToggleSwitch(combat.stickbugtickets, t12.stickbug.tickets)
+		t5.ToggleSwitch(combat.stickbugmaintain, t12.stickbug.maintain)
+		t5.ToggleSwitch(combat.sbamulet, amulet3.sb)
+		t5.ToggleSwitch(combat.sbamuletold, amulet3.sbold)
 		t5.ToggleSwitch(combat.ant, combat2.ant)
 		t5.ToggleSwitch(combat.antpass, combat2.antpass)
 		t5.ToggleSwitch(combat.antamulet, amulet3.ant)
