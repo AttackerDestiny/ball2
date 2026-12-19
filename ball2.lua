@@ -43660,7 +43660,7 @@ do
 				local function getHoneyImage(data)
 					-- Smooth, pre-rasterized font coverage keeps the classic meter readable without a rendering service.
 					local ok, image = pcall(function()
-						local width, height = 960, 54
+						local width, height = 960, data.history and 340 or 54
 						local dark = string.char(0, 0, 0)
 						local pixels = table.create(width * height, dark)
 						local function rect(x, y, w, h, color)
@@ -43708,6 +43708,64 @@ do
 							local result = string.format("%.0f", math.max(0, n)):reverse():gsub("(%d%d%d)", "%1,"):reverse()
 							return result:gsub("^,", "")
 						end
+						if data.history then
+							local history = data.history
+							local gold, green, muted = string.char(255,226,128), string.char(93,210,139), string.char(160,170,185)
+							rect(0,0,width,height,string.char(25,29,38))
+							text("Atlas Farming History",20,6,19,string.char(245,245,240),940,false)
+							local function series(map, multiplier)
+								local points = {}
+								for key, value in pairs(type(map)=="table" and map or {}) do
+									local t, v = tonumber(key), tonumber(value)
+									if t and v and t==t and v==v and math.abs(t)<math.huge and math.abs(v)<math.huge and t>=0 and t*multiplier<=86400 then
+										points[#points+1]={t=t*multiplier,v=v}
+									end
+								end
+								table.sort(points,function(a,b)return a.t<b.t end)
+								return points
+							end
+							local honey, backpack = series(history.honey_values,60), series(history.backpack_values,1)
+							local duration = math.max(60,honey[#honey] and honey[#honey].t or 0,backpack[#backpack] and backpack[#backpack].t or 0)
+							local function compact(n)
+								local divisor, suffix = 1,""
+								if math.abs(n)>=1e12 then divisor,suffix=1e12,"T" elseif math.abs(n)>=1e9 then divisor,suffix=1e9,"B"
+								elseif math.abs(n)>=1e6 then divisor,suffix=1e6,"M" elseif math.abs(n)>=1e3 then divisor,suffix=1e3,"K" end
+								return string.format("%.1f",n/divisor)..suffix
+							end
+							local function plot(points, top, bottom, title, color, pollen)
+								local left,right=86,936
+								local baseline=not pollen and points[1] and points[1].v or 0
+								local low,high=0,pollen and 100 or 1
+								for _,point in ipairs(points) do low=math.min(low,point.v-baseline);high=math.max(high,point.v-baseline) end
+								local range=math.max(1,high-low)
+								text(title,20,top-24,14,color,936,false)
+								for tick=0,4 do
+									local y=math.floor(bottom-(bottom-top)*tick/4)
+									rect(left,y,right-left,1,string.char(58,64,76))
+									text(pollen and string.format("%.0f%%",low+range*tick/4) or compact(low+range*tick/4),4,y-7,11,muted,left-4,false)
+								end
+								for tick=0,4 do
+									local x=math.floor(left+(right-left)*tick/4)
+									text(string.format("%.0fm",duration*tick/240),x-8,bottom+4,11,muted,960,false)
+								end
+								local previous
+								local stride=math.max(1,math.ceil(#points/850))
+								for index,point in ipairs(points) do
+									if index%stride~=0 and index~=1 and index~=#points then continue end
+									local x=left+(right-left)*point.t/duration
+									local y=bottom-(bottom-top)*(point.v-baseline-low)/range
+									if previous then
+										local steps=math.max(1,math.ceil(math.max(math.abs(x-previous.x),math.abs(y-previous.y))))
+										for step=0,steps do rect(math.floor(previous.x+(x-previous.x)*step/steps),math.floor(previous.y+(y-previous.y)*step/steps),2,2,color) end
+									else rect(math.floor(x),math.floor(y),3,3,color) end
+									previous={x=x,y=y}
+								end
+								if #points==0 then text("Waiting for samples",left+10,top+20,14,muted,right,false) end
+							end
+							plot(honey,64,160,"Honey gained",gold,false)
+							plot(backpack,218,310,"Backpack pollen",green,true)
+						else
+
 						local cream, gray = string.char(235,231,216), string.char(112,110,100)
 						local function rounded(x, y, w, h, radius, color)
 							for row = 0, h - 1 do
@@ -43740,6 +43798,7 @@ do
 						local honeySize, pollenSize = fitted(honey,19,345), fitted(pollen,16,340)
 						text(honey,119,math.floor((54-honeyImageFonts[honeySize].height)/2),honeySize,string.char(255,226,128),464)
 						text(pollen,599,math.floor((54-honeyImageFonts[pollenSize].height)/2),pollenSize,string.char(255,255,255),940)
+						end
 						local rows = table.create(height)
 						for row = 0, height - 1 do rows[row + 1] = "\0" .. table.concat(pixels, "", row * width + 1, (row + 1) * width) end
 						local raw = table.concat(rows)
@@ -44395,6 +44454,7 @@ do
 
 						return #t87 > 0 and table.concat(t87, "\n\n")
 					end,
+					renderImage = getHoneyImage,
 					honey = v1048
 				}
 			end
@@ -45268,7 +45328,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 						graph.status_changes["0"] = 3
 					end
 
-					local v1335 = os.time() - (p259.start or os.time())
+					local v1335 = math.max(1, os.time() - (p259.start or os.time()))
 					local v1336 = Value4 - Value
 					local v1337 = Value4 - graph.honey_values["0"] > (t2.honey_earned or 0)
 					local v1338 = t2.honey_average and v1336 / v1335 * 3600 - t2.honey_average or 0
@@ -45419,17 +45479,20 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					end
 
 					if t12.webhook.graph and t12.webhook.graphurl ~= "" then
-						if u37 then
-							t9:Add("graphsend", function()
-								u37:Send(HttpService:JSONEncode({
-									type = "graph_image",
-									test = not p260,
-									data = t108
-								}))
-							end)
-						else
-							t6.error("Failed to get graph image: Not connected to websocket")
-						end
+						local snapshot = { honey_values=table.clone(t108.honey_values), backpack_values=table.clone(t108.backpack_values) }
+						t9:Add("graphsend", function()
+							local image, err = p259.renderImage({ history=snapshot })
+							if not image then t6.error("Failed to render graph image:",err);return end
+							local payload = HttpService:JSONEncode({ username="Atlas BSS",avatar_url=v151("icon.png"),embeds={ {
+								author={name=(p260 and "Atlas BSS" or "Webhook Test").." - "..identifyexecutor()},image={url="attachment://graph.png"}
+							} } })
+							local boundary="AtlasGraphBoundary"
+							local body="--"..boundary.."\r\nContent-Disposition: form-data; name=\"payload_json\"\r\n\r\n"..payload
+								.."\r\n--"..boundary.."\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"graph.png\"\r\nContent-Type: image/png\r\n\r\n"..image.."\r\n--"..boundary.."--\r\n"
+							local result,status=v49({Method="POST",Url=t12.webhook.graphurl,Headers={["Content-Type"]="multipart/form-data; boundary="..boundary},Body=body},"Failed to send graph:")
+							ScreenGui:SetAttribute("GraphWebhookState",result and "sent" or "failed")
+							ScreenGui:SetAttribute("GraphWebhookStatus",status or 0)
+						end)
 					end
 
 					if t12.webhook.dashboard and t12.webhook.key ~= "" and t2.dashboard then
