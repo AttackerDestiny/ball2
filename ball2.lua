@@ -41620,7 +41620,8 @@ do
 					local v899 = t30.rbc and os.clock() - t30.rbc < 0.1
 					local v900 = not v899
 					local v901 = v899
-					if t30.claimingQuest and os.clock() - t30.claimingQuest < 5 then v900, v901 = false, true end
+					local claimDialog = not v899 and t12.autoquest.enabled and t30.claimingQuest and os.clock() - t30.claimingQuest < 5
+                    if claimDialog then v900, v901 = false, true end
 
 					if v899 and not (string.find(p209.TextBox.Text, "BEEP", 1, true) or string.find(p209.TextBox.Text, "Welcome User", 1, true)) then
 						t5.ToggleSwitch(t8.rbc.enabled, false)
@@ -41633,7 +41634,8 @@ do
 							break
 						end
 
-						if p208.cancelled then
+						if p208.cancelled or claimDialog and not t12.autoquest.enabled then
+                            if claimDialog then t30.claimingQuest = nil end
 							return true
 						end
 
@@ -53560,6 +53562,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 				return v2570 and (v2570.DisplayName or v2570.Name), v2569
 			end
 			local function v2571(p384, p385, p386)
+                if not t12.autoquest.enabled or p384.cancelled then return end
 				local v2572 = t11.NPCTypes[p386]
 				local v2573, v2574 = v2563(p386, v2572, p385)
 
@@ -53580,6 +53583,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					return true
 				end
 
+                if not t12.autoquest.enabled or p384.cancelled then return end
 				t30.claimingQuest = os.clock()
 				u60(t11.NPCsButton, LocalPlayer, Model)
 
@@ -53602,6 +53606,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			end
 
 			t1:Add("claimquests", function(p387)
+                if not t12.autoquest.enabled or p387.cancelled then return end
 				if p387.nointerrupt and (not t12.toys.intwhitelist or not t12.toys.intwhitelist.Quests) then
 					return
 				end
@@ -57087,7 +57092,9 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 
 			local enabled = t12.autoquest.enabled
 
-			t1:Cancel("questspriority", enabled, t1.task1, "cancelled", true)
+			t1:Cancel("claimquests", enabled and type(t12.autoquest.claim) == "table" and next(t12.autoquest.claim) ~= nil, t1.task1, "cancelled", true)
+            if not enabled then t30.claimingQuest = nil end
+            t1:Cancel("questspriority", enabled, t1.task1, "cancelled", true)
 			t1:Cancel("quests", enabled, t1.task1, "cancelled", true)
 			t10.duped(t12.autoquest.dupedtokens)
 			t10.alerts(t12.autoquest.dupedtokens)
@@ -66768,8 +66775,8 @@ do
 			table.remove(t294, 1)
 		end
 
-		quests.claim = v3820("Auto Claim Quests", Quests2, t294, nil, function(p725)
-			t1:Cancel("claimquests", p725 and next(p725) and true, t1.task1, "cancelled", true)
+		quests.claim = v3820("Quest NPCs (Accept / Deliver)", Quests2, t294, nil, function(p725)
+            t1:Cancel("claimquests", autoquest.enabled and type(p725) == "table" and next(p725) ~= nil, t1.task1, "cancelled", true)
 		end, autoquest, "claim", {
 			Multiple = true
 		})
