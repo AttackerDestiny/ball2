@@ -49675,6 +49675,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 		do
 			-- Ported from Atlas v1.0: shared NPC tracking, Windy phases and Firefly visits.
 			local windy, fireflies, windyHazards = {}, {}, {}
+			local activeWindyNpc
 			local function npcPosition(npc)
 				if npc:IsA("BasePart") then return npc.Position end
 				local root = npc:FindFirstChild("HumanoidRootPart") or npc.PrimaryPart
@@ -49708,6 +49709,9 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					t10:Add("windynpcbees", folder.ChildAdded:Connect(trackNpc))
 					t10:Add("windynpcbees2", folder.ChildRemoved:Connect(function(npc)
 						windy[npc], fireflies[npc] = nil, nil
+						if activeWindyNpc == npc and t1.task1 and t1.task1.name == "windy" then
+							t1.context.cancelled = true
+						end
 					end))
 					for _, npc in ipairs(folder:GetChildren()) do trackNpc(npc) end
 				end
@@ -49751,7 +49755,9 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					local root = mob:FindFirstChild("HumanoidRootPart")
 					local level = mob:FindFirstChild("Level")
 					local value = level and tonumber(level.Value) or tonumber(string.match(mob.Name, "%d+"))
-					if mob.Parent and root and value and (not field or v67(root.Position) == field) then
+					local humanoid = mob:FindFirstChildOfClass("Humanoid")
+					if mob.Parent and root and root.Parent and (not humanoid or humanoid.Health > 0)
+						and value and (not field or v67(root.Position) == field) then
 						return value >= (tonumber(t12.combat.windymin) or 1)
 							and value <= (tonumber(t12.combat.windymax) or 25), mob
 					end
@@ -49761,23 +49767,44 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			local function windyCloud(position)
 				for cloud, data in pairs(t18.cloud) do
 					if cloud.Parent and data.Plane.Parent and (position - data.Plane.Position).Magnitude < 10 then
-						return true
+						return cloud
 					end
 				end
 				return false
+			end
+			local windyStates = setmetatable({}, { __mode = "k" })
+			local function windyPhase(state, hasMob, cloud, time)
+				if hasMob then
+					state.lastSeen = time
+					return "fight"
+				end
+				if state.lastSeen then
+					return time - state.lastSeen < 8 and "loot" or "finished"
+				end
+				if cloud then
+					if state.cloud ~= cloud then state.cloud, state.cloudDeadline = cloud, time + 6 end
+					if time < state.cloudDeadline then return "activate" end
+				end
+				return "finished"
 			end
 			t1:Add("windy", function(context)
 				if not t12.combat.windy or rbcRunning() then return end
 				watchNpcBees()
 				for npc in pairs(windy) do
+					if not npc.Parent then windy[npc], windyStates[npc] = nil, nil; continue end
 					local position = npcPosition(npc)
 					local field = position and v67(position)
+					if not allowedField(field) then continue end
 					local eligible, mob = windyMob(field)
-					if not npc.Parent or not allowedField(field) or (mob and not eligible)
-						or not (eligible or position and windyCloud(position)) then continue end
-					t6.log("Windy Bee: Found in", field)
+					if mob and not eligible then continue end
+					local state = windyStates[npc] or {}
+					windyStates[npc] = state
+					local phase = windyPhase(state, eligible, windyCloud(position), os.clock())
+					if phase == "finished" or phase == "loot" and v67(HumanoidRootPart.Position) ~= field then continue end
+					activeWindyNpc = npc
+					local previousField = u65
 					local lastField = field
-					local missingSince, cloudSince
+					t6.log("Windy Bee: Found in", field)
 					while npc.Parent and t12.combat.windy and not context.cancelled and Humanoid.Health > 0 do
 						position = npcPosition(npc)
 						if not position then break end
@@ -49785,39 +49812,39 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 						if field and not allowedField(field) then break end
 						eligible, mob = windyMob(field or lastField)
 						if mob and not eligible then break end
-						if not field then
-							missingSince = missingSince or os.clock()
-							if os.clock() - missingSince > 25 then break end
-						else
-							missingSince = nil
+						phase = windyPhase(state, eligible, windyCloud(position), os.clock())
+						if phase == "finished" then break end
+						-- A missing monster may leave its NPC/cloud behind. Never travel back for that stale target.
+						if phase == "loot" and (field ~= lastField or v67(HumanoidRootPart.Position) ~= lastField) then break end
+						if field then
 							if field ~= lastField then t6.log("Windy Bee: Found in", field) end
 							lastField = field
 						end
 						v123(lastField)
-						t6.status(nil, "Killing Windy Bee in", lastField)
-						if v67(HumanoidRootPart.Position) ~= lastField then
+						t6.status(nil, phase == "loot" and "Collecting Windy Bee loot in" or "Killing Windy Bee in", lastField)
+						if phase ~= "loot" and v67(HumanoidRootPart.Position) ~= lastField then
 							if not v133(context, workspace.FlowerZones[lastField].Position, lastField) then break end
+							-- Recheck the target after yielding to travel, before farming its old field.
+							continue
 						end
-						local cloud = windyCloud(position)
-						if cloud and not mob then
-							cloudSince = cloudSince or os.clock()
-							if os.clock() - cloudSince > 6 then break end
+						if phase == "activate" then
 							Humanoid:MoveTo(Vector3.new(position.X, HumanoidRootPart.Position.Y, position.Z))
 						else
-							cloudSince = nil
 							local avoid = table.clone(t18.avoid)
 							local mondo = t18.mondo
 							local root = mondo and mondo:FindFirstChild("HumanoidRootPart")
 							if lastField == "Mountain Top Field" and root then avoid[root.Position] = 40 end
 							v143("windy", {
 								loot = true, avoid = avoid, ignorestatus = true, ignoreconvert = true,
-								ignoresprinklers = true, origin = not missingSince and position - Vector3.new(0, 15, 0) or nil,
-								range = not missingSince and (root and 58 or 50) or nil,
+								ignoresprinklers = true, origin = phase == "fight" and position - Vector3.new(0, 15, 0) or nil,
+								range = phase == "fight" and (root and 58 or 50) or nil,
 								skipoverlap = root ~= nil,
 							})
 						end
 						RunService.Heartbeat:Wait()
 					end
+					activeWindyNpc = nil
+					if u65 == lastField and previousField and previousField ~= lastField then v123(previousField) end
 					return true
 				end
 				return
