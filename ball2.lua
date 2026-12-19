@@ -46295,7 +46295,12 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 									return
 								end
 
-								if v.taskname and not v1450.tasks[v.taskname] or CameraTools.PlayerFrozen and v.name ~= "menus" and v.name ~= "questdialog" then
+                                local rewards = LocalPlayer.PlayerGui.ScreenGui:FindFirstChild("RewardsPopUp")
+                                local amuletFrame = rewards and rewards:FindFirstChild("AmuletFrame")
+                                local amuletTitle = amuletFrame and amuletFrame:FindFirstChild("Title")
+                                local pendingRoll = v.name == "amulet" and rewards and rewards.Visible and amuletTitle
+                                    and (amuletTitle.Text == "Moon Amulet" or amuletTitle.Text:find("Star Amulet",1,true))
+								if v.taskname and not v1450.tasks[v.taskname] or CameraTools.PlayerFrozen and v.name ~= "menus" and v.name ~= "questdialog" and not pendingRoll then
 									continue
 								end
 
@@ -48533,7 +48538,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 							task.wait(0.35)
 							local now2 = os.clock()
 
-							while not p303.cancelled and os.clock() - now2 < 4 and (not t18["Moon Amulet"] or os.clock() - t18["Moon Amulet"] > 0.5) do
+							while not p303.cancelled and os.clock() - now2 < 4 and not RewardsPopUp.Visible and not t18["Moon Amulet"] do
 								RunService.Heartbeat:Wait()
 							end
 							if not t18["Moon Amulet"] and not RewardsPopUp.Visible then
@@ -48581,7 +48586,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 									if v1843 and os.time() - v1843 < Value4 then
 										local now2 = os.clock()
 
-										while not p304.cancelled and os.time() - v1843 < Value4 and os.clock() - now2 <= 1 do
+										while not p304.cancelled and os.time() - v1843 < Value4 do
 											RunService.Heartbeat:Wait()
 										end
 									end
@@ -48609,7 +48614,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 									task.wait(0.35)
 									local now2 = os.clock()
 
-									while not p304.cancelled and os.clock() - now2 < 4 and (not t18[v1839] or os.clock() - t18[v1839] > 0.5) do
+									while not p304.cancelled and os.clock() - now2 < 4 and not RewardsPopUp.Visible and not t18[v1839] do
 										RunService.Heartbeat:Wait()
 									end
 							if not t18[v1839] and not RewardsPopUp.Visible then
@@ -48635,6 +48640,20 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					end
 
 					t1:Add("amulet", function(p305)
+                        -- Resolve an existing offer before cooldown checks, movement, or another purchase.
+                        -- The generator can cancel the rolling task as its popup freezes the player.
+                        if RewardsPopUp.Visible then
+                            local kind = RewardsPopUp.AmuletFrame.Title.Text
+                            if t12.amulet.starenabled and t12.amulet.star and kind:find("Star Amulet",1,true) then
+                                local stopped = resolveRolledAmulet(p305, t12.amulet.star, kind, t8.toys.staramulet)
+                                if not stopped then t18.staramuletnextwake = nil end
+                                return true
+                            elseif t12.amulet.moonenabled and t12.amulet.moon and kind == "Moon Amulet" then
+                                local stopped = resolveRolledAmulet(p305, t12.amulet.moon, kind, t8.toys.moonamulet)
+                                if not stopped then t18.moonamuletnextwake = nil end
+                                return true
+                            end
+                        end
 						if t12.amulet.moonenabled then
 							if (not t18.moonamuletnextwake or t18.moonamuletnextwake < os.clock()) and v1834(p305) then
 								return true
