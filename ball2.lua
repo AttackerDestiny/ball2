@@ -43030,50 +43030,26 @@ do
 			do
 				local t75 = {}
 
-				local honeyImageSocket
-				local honeyImageRetryAt = 0
 				local function getHoneyImage(data)
-					local socket = u37
-					if not socket then return end
-					if socket ~= honeyImageSocket then
-						honeyImageSocket, honeyImageRetryAt = socket, 0
+					-- Atlas v1.0 renders this image over HTTP; no WebSocket is required.
+					local sendRequest = request or http_request
+					if type(sendRequest) ~= "function" then return nil, "Executor HTTP requests are unavailable" end
+					local base = type(_G.serverurl) == "string" and _G.serverurl ~= "" and _G.serverurl or "http://88.99.190.15"
+					local ok, response = pcall(sendRequest, {
+						Method = "POST", Url = base:gsub("/+$", "") .. "/honey",
+						Headers = { ["Content-Type"] = "application/json" }, Body = HttpService:JSONEncode(data)
+					})
+					if not ok then return nil, tostring(response) end
+					if type(response) ~= "table" then return nil, "Image server returned no HTTP response" end
+					local status = tonumber(response.StatusCode)
+					if not status or status < 200 or status >= 300 then
+						return nil, "Image server returned HTTP " .. tostring(response.StatusCode)
 					end
-					if os.clock() < honeyImageRetryAt then return end
-					local requestId = math.random(1000000)
-					local image
-					local connection
-					n1 += 1
-					local key = "honeyimage" .. n1
-					local function cleanup()
-						if not connection then return end
-						if t10 and t10:Get(key) == connection then t10:Cancel(key)
-						else pcall(function() connection:Disconnect() end) end
-						connection = nil
+					local image = response.Body
+					if type(image) ~= "string" or #image < 24 or image:sub(1, 8) ~= "\137PNG\r\n\26\n" then
+						return nil, "Image server returned invalid PNG data"
 					end
-					local ok = pcall(function()
-						connection = socket.OnMessage:Connect(function(packet)
-							if type(packet) ~= "string" or #packet < 10 or packet:sub(1, 1) ~= "h" then return end
-							local valid, id, nextIndex = pcall(string.unpack, ">I8", packet, 2)
-							if valid and id == requestId then
-								local bytes = packet:sub(nextIndex)
-								if bytes:sub(1, 8) == "\137PNG\r\n\26\n" then image = bytes end
-							end
-						end)
-						t10:Add(key, connection)
-						-- Also disconnect if the owning webhook task is cancelled during the wait.
-						delay(6, cleanup)
-						socket:Send(HttpService:JSONEncode({ type = "honey_image", data = data, id = requestId }))
-						local started = os.clock()
-						while not image and u37 == socket and ScreenGui.Parent and os.clock() - started < 5 do
-							RunService.Heartbeat:Wait()
-						end
-					end)
-					cleanup()
-					if ok and image then return image end
-					honeyImageRetryAt = os.clock() + 600
-					if ScreenGui.Parent and t6 then
-						t6.warn("Honey chart unavailable; sending webhook without an image (retrying in 10 minutes)")
-					end
+					return image
 				end
 
 
@@ -43330,30 +43306,19 @@ do
 						end
 					end
 
-					local image = getHoneyImage(t76)
-					if not image then t77.embeds[1].image = nil end
+					local image, imageError = getHoneyImage(t76)
+					if not image then t6.error("Failed to get honey image:", imageError); return end
 					local json = HttpService:JSONEncode({
 						username = t77.username,
 						avatar_url = t77.avatar_url,
 						embeds = t77.embeds
 					})
-					local sent
-					if image then
-						local boundary = "AtlasHoneyImageBoundary"
-						local body = "--" .. boundary .. "\r\nContent-Disposition: form-data; name=\"payload_json\"\r\n\r\n"
-							.. json .. "\r\n--" .. boundary .. "\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"image.png\"\r\n"
-							.. "Content-Type: image/png\r\n\r\n" .. image .. "\r\n--" .. boundary .. "--\r\n"
-						sent = v49({ Method = "POST", Url = t12.webhook.url,
-							Headers = { ["Content-Type"] = "multipart/form-data; boundary=" .. boundary }, Body = body }, "Failed to send webhook:")
-					end
-					if not sent then
-						t77.embeds[1].image = nil
-						sent = v49({ Method = "POST", Url = t12.webhook.url,
-							Headers = { ["Content-Type"] = "application/json" }, Body = HttpService:JSONEncode({
-								username = t77.username, avatar_url = t77.avatar_url, embeds = t77.embeds
-							}) }, "Failed to send webhook:")
-					end
-					if not sent then return end
+					local boundary = "AtlasHoneyImageBoundary"
+					local body = "--" .. boundary .. "\r\nContent-Disposition: form-data; name=\"payload_json\"\r\n\r\n"
+						.. json .. "\r\n--" .. boundary .. "\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"image.png\"\r\n"
+						.. "Content-Type: image/png\r\n\r\n" .. image .. "\r\n--" .. boundary .. "--\r\n"
+					if not v49({ Method = "POST", Url = t12.webhook.url,
+						Headers = { ["Content-Type"] = "multipart/form-data; boundary=" .. boundary }, Body = body }, "Failed to send webhook:") then return end
 
 					local v1125, v1126, v1127 = ipairs(t78)
 
