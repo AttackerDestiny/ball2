@@ -592,7 +592,8 @@ do
 						u182 = true
 					end
 
-					t9:Add(n1, v183, ...)
+					local callId, callStarted = n1, os.clock()
+					t9:Add(callId, v183, ...)
 
 					repeat
 						if u182 then
@@ -603,6 +604,10 @@ do
 							return unpack(u181)
 						end
 
+						if os.clock() - callStarted > 20 then
+							t9:Cancel(callId)
+							error("Atlas game call timed out after 20 seconds", 0)
+						end
 						wait()
 					until not n1
 					return
@@ -686,6 +691,7 @@ do
 						comboamount = 100,
 						dupedtokens = true,
 						smileyboosts = false,
+						smileyinmarks = false,
 						smileyboosts2 = false,
 						flames = false,
 						fuzzbombs = false,
@@ -729,6 +735,7 @@ do
 						nearblooms = false,
 						dupedtokens = false,
 						windshrine = false,
+						fieldboosters = false,
 						memorymatch = true,
 						sharebeans = false,
 						craft = false,
@@ -978,6 +985,7 @@ do
 					},
 					planters = {
 						enabled = false,
+						glitter = false,
 						method = "Manual",
 						manual = {
 							farmfield = false,
@@ -39311,19 +39319,15 @@ do
 								continue
 							end
 
-							local v591 = math.random(#p148)
-							local v592 = p148[v591]
-							local n25 = 0
-
-							while t51[v592] or t50[v591] do
-								if not p149 and n25 > 100 then
-									return p145:Do(p146, p147, p148, true)
-								end
-
-								n25 += 1
-								v591 = math.random(#p148)
-								v592 = p148[v591]
+							local candidates = {}
+							for index, card in ipairs(p148) do
+								if not t50[index] and (p149 or not t51[card]) then table.insert(candidates, index) end
 							end
+							if #candidates == 0 then
+								if not p149 then return p145:Do(p146, p147, p148, true) end
+								return
+							end
+							local v591 = candidates[math.random(#candidates)]
 
 							local now3 = os.clock()
 
@@ -39479,6 +39483,10 @@ do
 					while t18 do
 						local now2 = os.clock()
 						local v596
+
+						for id, bubble in pairs(t18.bubble) do
+							if bubble.End and bubble.End <= now2 then t18.bubble[id] = nil end
+						end
 
 						for k, v in pairs(t18.flame) do
 							if v.End <= now2 then
@@ -39930,13 +39938,7 @@ do
 							local Type2 = p157[1].Type
 
 							if t1.task1 and t1.task1.name == "amulet" and (Type2 == "Moon Amulet" or string.find(Type2, "Star Amulet", 1, true)) then
-								local v687 = u60(t16.ShouldReplace, Type2 == "Moon Amulet" and t12.amulet.moon or t12.amulet.star, Type2, p157)
-
-								if v687 == "disable" then
-									t5.ToggleSwitch(Type2 == "Moon Amulet" and t8.toys.moonamulet or t8.toys.staramulet, false)
-								elseif not v687 then
-									t18[Type2] = os.clock()
-								end
+								t18[Type2] = os.clock()
 							else
 								for _, v in ipairs({
 									{
@@ -40767,6 +40769,7 @@ do
 								elseif p164 == "Bubble" and p165.Action == "Spawn" and (autofarm.bubbles or autofarm.pop or t12.face.bubbles or t12.face.gbubbles) then
 									t18.bubble[p165.ID] = {
 										Position = p165.Pos,
+										Field = v67(p165.Pos), End = os.clock() + (tonumber(p165.Dur) or 30),
 										Gold = p165.Gold
 									}
 									t1.tasks.bubbles = true
@@ -41106,7 +41109,8 @@ do
 									s2,
 									s3,
 									s4,
-									os.clock() + p184.Dur
+									os.clock() + p184.Dur,
+									v840
 								}
 
 								if not antilag.tokens or antilag.honeytokens and p184.Icon ~= "rbxassetid://1472135114" then
@@ -41611,11 +41615,12 @@ do
 					local IncrementDialogue = LocalPlayer.PlayerGui.Camera.Controllers.NPC.IncrementDialogue
 					local OptionFrame = p209.OptionFrame
 
-					os.clock()
+					local dialogStarted = os.clock()
 
 					local v899 = t30.rbc and os.clock() - t30.rbc < 0.1
 					local v900 = not v899
 					local v901 = v899
+					if t30.claimingQuest and os.clock() - t30.claimingQuest < 5 then v900, v901 = false, true end
 
 					if v899 and not (string.find(p209.TextBox.Text, "BEEP", 1, true) or string.find(p209.TextBox.Text, "Welcome User", 1, true)) then
 						t5.ToggleSwitch(t8.rbc.enabled, false)
@@ -41623,7 +41628,7 @@ do
 						v901 = nil
 					end
 
-					while p209.Visible do
+					while p209.Visible and os.clock() - dialogStarted < 20 do
 						if not RunService.Heartbeat:Wait() then
 							break
 						end
@@ -41654,6 +41659,19 @@ do
 							u60(IncrementDialogue.Invoke, IncrementDialogue)
 						end
 					end
+					if p209.Visible and os.clock() - dialogStarted >= 20 then
+						local cancelButton
+						for _, button in ipairs(OptionFrame:GetChildren()) do
+							if button:IsA("TextButton") and button.Visible then
+								local text = string.lower(button.Text)
+								if text:find("cancel", 1, true) or text:find("leave", 1, true) or text:find("goodbye", 1, true) then cancelButton = button; break end
+							end
+						end
+						if cancelButton then u60(firesignal, cancelButton.MouseButton1Click) end
+						t30.claimingQuest = nil
+						t6.warn("NPC dialog timed out; releasing the task for retry")
+					end
+					t30.lastcheck = 0
 					return
 				end,
 				CheckNpc = function(p210, p211, p212)
@@ -42325,13 +42343,17 @@ do
 
 				return true
 			end
+			local faceLockOwned, faceWasLocked = false, false
+			local function releaseFaceLock()
+				if faceLockOwned then v171(faceWasLocked); faceLockOwned = false end
+			end
 			v77 = function(p231)
 				if p231 and not t9:Get("face") then
 					t9:Add("face", function()
 						local autofarm = t12.autofarm
 						local face = t12.face
 
-						while RunService.Heartbeat:Wait() do
+						while task.wait(0.1) do
 							if autofarm.enabled and u27 and t1.status == "farm" then
 								local v985 = v67(HumanoidRootPart.Position)
 								local Position2
@@ -42559,6 +42581,7 @@ do
 								end
 
 								if face.method == "BodyGyro" then
+									releaseFaceLock()
 									local BodyGyro = u109
 
 									if not BodyGyro then
@@ -42576,24 +42599,28 @@ do
 										BodyGyro.MaxTorque = Vector3.new(0, 0, 0)
 									end
 								elseif Position2 then
-									v171(true)
+									if not faceLockOwned then
+										faceWasLocked = UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
+										faceLockOwned = true; v171(true)
+									end
 
 									local CurrentCamera = workspace.CurrentCamera
 
 									CurrentCamera.CFrame = lookAt(CurrentCamera.CFrame.Position, Vector3.new(Position2.X, CurrentCamera.CFrame.Position.Y - 30, Position2.Z))
 								end
 							elseif u109 then
+								releaseFaceLock()
 								u109:Destroy()
 								u109 = nil
 							else
 								u31 = nil
-								v171(false)
+								releaseFaceLock()
 							end
 						end
 					end)
 				elseif not (p231 or t12.face.balloons or t12.face.gballoons or t12.face.bubbles or t12.face.gbubbles or t12.face.blooms or t12.face.center or t12.face.fires) then
 					t9:Cancel("face")
-					v171(false)
+					releaseFaceLock()
 					u31 = nil
 
 					if u109 then
@@ -47508,6 +47535,20 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 				do
 					local RewardsPopUp = LocalPlayer.PlayerGui.ScreenGui.RewardsPopUp
 
+					local function resolveRolledAmulet(context, config, kind, control)
+						if not RewardsPopUp.Visible then return false end
+						local decision = t16.ShouldReplace(config, kind)
+						if decision == "disable" then t5.ToggleSwitch(control, false); return true end
+						local button = decision and RewardsPopUp.YesButton or RewardsPopUp.NoButton
+						u60(firesignal, button.MouseButton1Click)
+						local started = os.clock()
+						while RewardsPopUp.Visible and not context.cancelled and os.clock() - started < 3 do RunService.Heartbeat:Wait() end
+						if decision or RewardsPopUp.Visible then
+							t5.ToggleSwitch(control, false)
+							return true
+						end
+						return context.cancelled == true
+					end
 					local function v1834(p303)
 						if t12.vars.movement ~= "Tween" then
 							t5.ToggleSwitch(t8.toys.moonamulet, false)
@@ -47528,6 +47569,10 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 							if p303.cancelled then
 								return true
 							end
+							if RewardsPopUp.Visible and string.find(RewardsPopUp.AmuletFrame.Title.Text, "Moon Amulet", 1, true) then
+								if resolveRolledAmulet(p303, t12.amulet.moon, "Moon Amulet", t8.toys.moonamulet) then return true end
+							end
+
 
 							if (u60(ClientStatCache.Get, nil, {
 								"Eggs",
@@ -47539,35 +47584,26 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 							t6.status(nil, "Doing", "Moon Amulet", "Generator")
 
 							if RewardsPopUp.Visible and string.find(RewardsPopUp.AmuletFrame.Title.Text, "Moon Amulet", 1, true) then
-								local v1836 = t16.ShouldReplace(t12.amulet.moon, "Moon Amulet")
-
-								if v1836 == "disable" then
-									t5.ToggleSwitch(t8.toys.moonamulet, false)
-
-									return
-								end
-
-								if v1836 then
-									while RewardsPopUp.Visible do
-										wait(1)
-
-										if p303.cancelled then
-											return true
-										end
-									end
-								end
+								if resolveRolledAmulet(p303, t12.amulet.moon, "Moon Amulet", t8.toys.moonamulet) then return true end
 							end
 
 							if not v133(p303, moonAmuletGenerator.Platform.Position, "Moon Amulet Generator") then
 								return true
 							end
 
+							t18["Moon Amulet"] = nil
 							u60(t11.Toys, LocalPlayer, moonAmuletGenerator)
 
+							task.wait(0.35)
 							local now2 = os.clock()
 
 							while not p303.cancelled and os.clock() - now2 < 4 and (not t18["Moon Amulet"] or os.clock() - t18["Moon Amulet"] > 0.5) do
 								RunService.Heartbeat:Wait()
+							end
+							if not t18["Moon Amulet"] and not RewardsPopUp.Visible then
+								t6.error("Amulet response timed out; pausing auto rolls")
+								t18.moonamuletnextwake = os.clock() + 30
+								return true
 							end
 
 							if p303.cancelled then
@@ -47596,6 +47632,10 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 									if p304.cancelled then
 										return true
 									end
+									if RewardsPopUp.Visible and string.find(RewardsPopUp.AmuletFrame.Title.Text, v1839, 1, true) then
+										if resolveRolledAmulet(p304, t12.amulet.star, v1839, t8.toys.staramulet) then return true end
+									end
+
 
 									local v1843 = u60(ClientStatCache.Get, nil, {
 										"ToyTimes",
@@ -47620,36 +47660,27 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 									t6.status(nil, "Doing", v1839, "Generator")
 
 									if RewardsPopUp.Visible and string.find(RewardsPopUp.AmuletFrame.Title.Text, v1839, 1, true) then
-										local v1847 = t16.ShouldReplace(t12.amulet.star, v1839)
-
-										if v1847 == "disable" then
-											t5.ToggleSwitch(t8.toys.staramulet, false)
-
-											return
-										end
-
-										if v1847 then
-											while RewardsPopUp.Visible do
-												wait(1)
-
-												if p304.cancelled then
-													return true
-												end
-											end
-										end
+										if resolveRolledAmulet(p304, t12.amulet.star, v1839, t8.toys.staramulet) then return true end
 									end
 
 									if not v133(p304, v1841.Platform.Position, v1840) then
 										return true
 									end
 
+									t18[v1839] = nil
 									u60(t11.Toys, LocalPlayer, v1841)
 
+									task.wait(0.35)
 									local now2 = os.clock()
 
 									while not p304.cancelled and os.clock() - now2 < 4 and (not t18[v1839] or os.clock() - t18[v1839] > 0.5) do
 										RunService.Heartbeat:Wait()
 									end
+							if not t18[v1839] and not RewardsPopUp.Visible then
+								t6.error("Amulet response timed out; pausing auto rolls")
+								t18.staramuletnextwake = os.clock() + 30
+								return true
+							end
 
 									if p304.cancelled then
 										return true
@@ -48792,6 +48823,11 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 				local smoothDice = boosters.allowed["Smooth Dice"]
 				local fieldDice = boosters.allowed["Field Dice"]
 				local Glitter = boosters.allowed.Glitter
+				if v1965 then
+					local tile = u60(BuffTile.GetBuffTile, v1965.field .. " Boost")
+					local bar = tile and tile.Obj and tile.Obj:FindFirstChild("BG") and tile.Obj.BG:FindFirstChild("Bar")
+					if bar and bar.Size.Y.Scale > 1 / 15 then Glitter = false end
+				end
 
 				if wanted > 0 and (not v1965 or wanted < boosters.wanted) then
 					local t136 = {}
@@ -51597,6 +51633,14 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 
 							for _, v in ipairs(debug.getupvalue(CheckForNearbyHarvestablePlanters, 1)) do
 								if v.IsMine and v.PotModel.Name == p365 then
+									if t12.planters.glitter and (t12.planters.method == "Manual" or t12.planters.method == "Nectar")
+										and v67(v.Pos) == p366 then
+										local stats = u60(ClientStatCache.Get)
+										local used = stats.PlayerActiveTimes and stats.PlayerActiveTimes.Glitter
+										if (stats.Eggs.Glitter or 0) > 0 and (not used or os.time() - used >= 905) then
+											Events.PlayerActivesCommand:FireServer({ Name = "Glitter" })
+										end
+									end
 									return true
 								end
 							end
@@ -52578,7 +52622,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 
 				local v2568, v2569 = u60(t11.NPCs.ResolveOverrideEvent, p381)
 
-				if not v2568 or v2568.Type ~= "Single Quest" or v2569 ~= "Start" and v2569 ~= "Finish" then
+				if not v2568 or (v2568.Type ~= "Single Quest" and v2568.Type ~= "Repeat Quest") or v2569 ~= "Start" and v2569 ~= "Finish" then
 					return
 				end
 
@@ -52607,6 +52651,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					return true
 				end
 
+				t30.claimingQuest = os.clock()
 				u60(t11.NPCsButton, LocalPlayer, Model)
 
 				local now2 = os.clock()
@@ -54859,7 +54904,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 						end
 
 						if v2863 then
-							local v2869 = u2207 and math.min(u2207, v2863) or v2863
+							local v2869 = os.clock() + v2863
 
 							u2207 = v2869
 						elseif u60(t11.StatReqs, v2860, v2862) then
@@ -54867,7 +54912,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 							v2866, v2867 = u60(ButtonText, LocalPlayer, wealthClock3)
 
 							if not v2866 or v2867 == "Red" then
-								local v2870 = u2207 and math.min(u2207, 30) or 30
+								local v2870 = os.clock() + 30
 
 								u2207 = v2870
 
@@ -54881,7 +54926,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 								return true
 							end
 						else
-							local v2871 = u2207 and math.min(u2207, 300) or 300
+							local v2871 = os.clock() + 300
 
 							u2207 = v2871
 						end
@@ -54914,13 +54959,13 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 							end
 
 							if v2863 then
-								u2207 = u2207 and math.min(u2207, v2863) or v2863
+								u2207 = os.clock() + v2863
 							elseif u60(t11.StatReqs, v2860, v2862) then
 								wealthClock3 = workspace.Toys["Wealth Clock"]
 								v2866, v2867 = u60(ButtonText, LocalPlayer, wealthClock3)
 
 								if not v2866 or v2867 == "Red" then
-									u2207 = u2207 and math.min(u2207, 30) or 30
+									u2207 = os.clock() + 30
 
 									return
 								end
@@ -54932,7 +54977,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 									return true
 								end
 							else
-								u2207 = u2207 and math.min(u2207, 300) or 300
+								u2207 = os.clock() + 300
 							end
 						end
 
@@ -55346,14 +55391,15 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					t1:Cancel("windshrine", t12.toys.windshrine, t1.task1, "cancelled", true)
 				end
 				u2118 = function(p428, p429, p430)
-					if not u2938 then
+					if u2938 and os.clock() < u2938 then return end
+					if not u2938 or os.clock() >= u2938 then
 						local v2939 = u60(ClientStatCache.Get, nil, {
 							"SystemTimes",
 							"WindShrine"
 						})
 
 						if v2939 and os.time() - v2939 < 3600 then
-							u2938 = os.time() + (3600 - (os.time() - v2939))
+							u2938 = os.clock() + (3600 - (os.time() - v2939))
 
 							return
 						end
@@ -55363,14 +55409,14 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					local CloudVial = p430
 					local eggs
 
-					if not v2940 and (t12.combat.donatevials or t12.toys.windshrine) then
+					if not v2940 and (t12.combat.vialsdonate or t12.toys.windshrine) then
 						eggs = u60(ClientStatCache.Get, nil, "Eggs")
 					end
 
-					if not v2940 and t12.combat.donatevials then
+					if not v2940 and t12.combat.vialsdonate then
 						CloudVial = eggs.CloudVial
 
-						if CloudVial and CloudVial >= 3 then
+						if CloudVial and CloudVial >= (tonumber(t12.combat.vialsmin) or 3) then
 							v2940 = "CloudVial"
 						end
 					end
@@ -55684,6 +55730,33 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			end
 		end
 
+		do
+			local nextQuestBooster = 0
+			t1:Add("questboosters", function(context)
+				if not t12.autoquest.enabled or not t12.autoquest.fieldboosters or os.clock() < nextQuestBooster then return end
+				local goal = t30.list and t30.list[1]
+				local field = goal and goal.Type2 == "Field" and goal.Field
+				local zone = field and workspace.FlowerZones:FindFirstChild(field)
+				if not zone or u60(BuffTile.GetBuffInfo, field .. " Boost") then return end
+				nextQuestBooster = os.clock() + 30
+				local group = zone:FindFirstChild("ColorGroup")
+				local names = group and group.Value == "Red" and { "Red Field Booster", "Field Booster" }
+					or group and group.Value == "Blue" and { "Blue Field Booster", "Field Booster" } or { "Field Booster" }
+				for _, name in ipairs(names) do
+					local toy = workspace.Toys:FindFirstChild(name)
+					if toy and (name ~= "Field Booster" or u108 >= 25) and (name ~= "Red Field Booster" or u108 >= 15)
+						and (name ~= "Blue Field Booster" or t2.gates.BlueHQ) then
+						local stats = u60(ClientStatCache.Get)
+						local used = stats.ToyTimes and stats.ToyTimes[name]
+						local cooldown = toy:FindFirstChild("Cooldown")
+						if not used or cooldown and os.time() - used >= cooldown.Value then
+							local label, color = u60(ButtonText, LocalPlayer, toy)
+							if label and color ~= "Red" then return u112(context, { Name = name, Position = toy.Platform.Position }) end
+						end
+					end
+				end
+			end)
+		end
 		t1:Add("combococonutfield", function(p435)
 			local combococonut = t18.combococonut
 			local v2969
@@ -55736,10 +55809,11 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			return "farm"
 		end, nil, "combococonutfield")
 		t1:Add("follow", function(p436)
-			if not t2.followfield or not t2.following then
-				local v2978 = workspace:FindFirstChild(t12.misc.follow)
+			if t12.misc.follow and t12.misc.follow ~= "None" then
+				local player = Players:FindFirstChild(t12.misc.follow)
+				local v2978 = player and player.Character
 
-				if v2978 then
+				if v2978 and v2978:FindFirstChild("HumanoidRootPart") then
 					local v2979 = v67(v2978.HumanoidRootPart.Position)
 
 					if v2979 and v2979 ~= t2.followfield and (not t12.misc.followfieldsbl or not t12.misc.followfieldsbl[v2979]) then
@@ -56880,6 +56954,20 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 				end
 			end
 
+			if t12.convert.festivegift then
+				local hive = LocalPlayer.SpawnPos.Value.Position
+				for id, token in pairs(t18.tokensmap) do
+					if token[6] == "2652424740" then
+						local bucket = t18.field[token[1]]
+						local value = bucket and token[2] and bucket[token[2]][id]
+						local position = type(value) == "table" and value.Position or value
+						if typeof(position) == "Vector3" and (position - hive).Magnitude < 25 then
+							u134(nil, p452, position, 3, t18.tokensmap, id)
+							break
+						end
+					end
+				end
+			end
 			if Value2.Phase.Value == "Idle" then
 				u60(t11.Hives, LocalPlayer, Value2.Platform.Value)
 
@@ -57229,7 +57317,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 		if t12.autofarm.comboamount < 100 then
 			local coconutCombo, v3134 = u60(BuffTile.GetBuffInfo, "Coconut Combo")
 
-			if coconutCombo and os.time() - coconutCombo < 10 and t12.autofarm.comboamount <= v3134 then
+			if coconutCombo and (tonumber(v3134) or 0) >= math.clamp(tonumber(t12.autofarm.comboamount) or 100, 1, 100) then
 				return
 			end
 		end
@@ -57288,7 +57376,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					local v3144 = v3142 * v3142 + v3143 * v3143
 					local walkspeed2 = t12.vars.wsenabled and t12.vars.smartws and t12.vars.smartcombo and t12.vars.walkspeed2 or Humanoid.WalkSpeed
 
-					if v.End - (os.clock() + v3144 / (walkspeed2 * walkspeed2)) > 1 then
+					if v.End - (os.clock() + math.sqrt(v3144) / math.max(walkspeed2, 1)) > 1 then
 						continue
 					end
 				end
@@ -57740,19 +57828,8 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 		local precision, v3233 = u60(BuffTile.GetBuffInfo, "Precision")
 		local scorchingStarAura = autofarm.scorching and u60(BuffTile.GetBuffInfo, "Scorching Star Aura")
 
-		if scorchingStarAura then
-			local n78 = 0
 
-			for _ in pairs(t18.precisemark) do
-				n78 += 1
-			end
-
-			if n78 < 3 then
-				scorchingStarAura = false
-			end
-		end
-
-		local v3237 = not scorchingStarAura and autofarm.precisemark and v3233 == 10 and os.time() - precision < 30
+		local v3237 = not scorchingStarAura and autofarm.precisemark and precision and v3233 == 10 and os.time() - precision < 30
 		local precise = t18.precise
 		local v3239
 		local v3240
@@ -58189,7 +58266,14 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 				return
 			end
 
-			if t12.autofarm.smileyboosts and t12.autofarm.smileyboosts2 then
+			local inMark = false
+			if t12.autofarm.smileyinmarks then
+				for _, mark in pairs(t18.mark) do
+					local d = mark.Position - HumanoidRootPart.Position
+					if d.X * d.X + d.Z * d.Z <= (mark.Radius or 10) ^ 2 then inMark = true; break end
+				end
+			end
+			if not inMark and t12.autofarm.smileyboosts and t12.autofarm.smileyboosts2 then
 				for k, v in pairs(t12.autofarm.smileyboosts2) do
 					if v[1] then
 						if k == "morph" then
@@ -65076,6 +65160,7 @@ do
 			t10.marks(p706)
 		end, autofarm, "dupedtokens")
 		farming.smileyboosts = v3818("Require Boosts For Smiley", farmSettings, nil, autofarm, "smileyboosts")
+		farming.smileyinmarks = v3818("Collect Smiley In Marks Without Required Boosts", farmSettings, nil, autofarm, "smileyinmarks")
 		v3823("Configure Boosts", "Boosts Required For Smiley", farmSettings, autofarm, "smileyboosts2")
 		farming.flames = v3818("Farm Fires", farmSettings, function(p707)
 			if not (p707 or autofarm.scorching) then
@@ -65806,6 +65891,7 @@ do
 		})
 		quests.dupedtokens = v3818("Do Duped Tokens", questSettings, t3.quests, autoquest, "dupedtokens")
 		quests.windshrine = v3818("Do Wind Shrine", questSettings, t3.quests, autoquest, "windshrine")
+		quests.fieldboosters = v3818("Use Free Field Boosters For Quests", questSettings, nil, autoquest, "fieldboosters")
 		quests.memorymatch = v3818("Do Memory Match", questSettings, t3.quests, autoquest, "memorymatch")
 		quests.sharebeans = v3818("Share Jelly Beans", questSettings, t3.quests, autoquest, "sharebeans")
 		quests.craft = v3818("Craft Items", questSettings, t3.quests, autoquest, "craft")
@@ -65969,6 +66055,7 @@ do
 	local Planters2 = v3816("Planters", Planters)
 
 	planters.enabled = v3818("Auto Planters", Planters2, t3.planters, planters2, "enabled")
+	planters.glitter = v3818("Use Glitter After Planting (Manual / Nectar)", Planters2, nil, planters2, "glitter")
 	planters.method = v3820("Method", Planters2, {
 		"Manual",
 		"Nectar",
@@ -69234,6 +69321,7 @@ do
 		t5.ToggleSwitch(farming.combofield, autofarm.combofield)
 		t5.ToggleSwitch(farming.dupedtokens, autofarm.dupedtokens)
 		t5.ToggleSwitch(farming.smileyboosts, autofarm.smileyboosts)
+		t5.ToggleSwitch(farming.smileyinmarks, autofarm.smileyinmarks)
 		t5.ToggleSwitch(farming.flames, autofarm.flames)
 		t5.ToggleSwitch(farming.fuzzbombs, autofarm.fuzzbombs)
 		t5.ToggleSwitch(farming.leaves, autofarm.leaves)
@@ -69402,6 +69490,7 @@ do
 		t5.ToggleSwitch(quests.nearblooms, autoquest.nearblooms)
 		t5.ToggleSwitch(quests.dupedtokens, autoquest.dupedtokens)
 		t5.ToggleSwitch(quests.windshrine, autoquest.windshrine)
+			t5.ToggleSwitch(quests.fieldboosters, autoquest.fieldboosters)
 		t5.ToggleSwitch(quests.memorymatch, autoquest.memorymatch)
 		t5.ToggleSwitch(quests.sharebeans, autoquest.sharebeans)
 		t5.ToggleSwitch(quests.craft, autoquest.craft)
@@ -69443,6 +69532,7 @@ do
 		local planters2 = t12.planters
 
 		t5.ToggleSwitch(planters.enabled, planters2.enabled)
+		t5.ToggleSwitch(planters.glitter, planters2.glitter)
 		t5.SetDropdown(planters.method, planters2.method)
 
 		local manual = planters.manual
