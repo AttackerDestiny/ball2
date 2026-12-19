@@ -440,7 +440,7 @@ do
 						return
 					end
 
-					if ok and result and (not result.Success or result.StatusCode ~= 200 and result.StatusCode ~= 204) then
+					if ok and result and (not tonumber(result.StatusCode) or tonumber(result.StatusCode) < 200 or tonumber(result.StatusCode) >= 300) then
 						if p24 and (not result.Headers or not result.Headers["Content-Type"] or not string.find(result.Headers["Content-Type"], "text/html", 1, true)) then
 							t6.error(p24, result.StatusCode, "-", result.Body or result.StatusMessage)
 						elseif p24 then
@@ -448,7 +448,7 @@ do
 						end
 					elseif ok then
 						if result then
-							return result.Body, result.StatusCode
+							return result.Body or "", result.StatusCode
 						end
 					else
 						t6.error(result)
@@ -43158,7 +43158,10 @@ do
 
 
 				local function v1048(p238, p239)
+					ScreenGui:SetAttribute("HoneyWebhookLastAttempt", os.time())
+					ScreenGui:SetAttribute("HoneyWebhookState", "preparing")
 					if p239 and not t12.webhook.enabled or t12.webhook.url == "" or t2.disconnect then
+						ScreenGui:SetAttribute("HoneyWebhookState", t2.disconnect and "disconnected" or "disabled")
 						return
 					end
 
@@ -43410,6 +43413,7 @@ do
 						end
 					end
 
+					ScreenGui:SetAttribute("HoneyWebhookState", "rendering")
 					local image, imageError, deferred = getHoneyImage(t76)
 					if not image then
 						if not deferred then t6.error("Failed to get honey image:", imageError) end
@@ -43424,8 +43428,13 @@ do
 					local body = "--" .. boundary .. "\r\nContent-Disposition: form-data; name=\"payload_json\"\r\n\r\n"
 						.. json .. "\r\n--" .. boundary .. "\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"image.png\"\r\n"
 						.. "Content-Type: image/png\r\n\r\n" .. image .. "\r\n--" .. boundary .. "--\r\n"
-					if not v49({ Method = "POST", Url = t12.webhook.url,
-						Headers = { ["Content-Type"] = "multipart/form-data; boundary=" .. boundary }, Body = body }, "Failed to send webhook:") then return end
+					ScreenGui:SetAttribute("HoneyWebhookState", "uploading")
+					local result, status = v49({ Method = "POST", Url = t12.webhook.url,
+						Headers = { ["Content-Type"] = "multipart/form-data; boundary=" .. boundary }, Body = body }, "Failed to send webhook:")
+					ScreenGui:SetAttribute("HoneyWebhookStatus", status or 0)
+					ScreenGui:SetAttribute("HoneyWebhookState", result and "sent" or "failed")
+					if not result then return end
+					ScreenGui:SetAttribute("HoneyWebhookLastSent", os.time())
 
 					local v1125, v1126, v1127 = ipairs(t78)
 
@@ -67902,7 +67911,8 @@ do
 		if p770 and not t9:Get("webhook") then
 			t9:Add("webhook", function()
 				while wait(4) do
-					u35:honey(true)
+					local ok, err = pcall(u35.honey, u35, true)
+					if not ok then t6.error("Honey webhook failed:", tostring(err)) end
 					wait(webhook2.interval * 60)
 				end
 			end)
@@ -67924,7 +67934,8 @@ do
 		if webhook2.enabled then
 			t9:Add("webhook", function()
 				while wait(p772 * 60) do
-					u35:honey(true)
+					local ok, err = pcall(u35.honey, u35, true)
+					if not ok then t6.error("Honey webhook failed:", tostring(err)) end
 				end
 			end)
 		end
