@@ -1,4 +1,4 @@
-local url = "https://raw.githubusercontent.com/AttackerDestiny/ball2/d32dd2521b93bcbf97722fddbc1fb321455ca023/ball2.lua"
+local url = "https://raw.githubusercontent.com/AttackerDestiny/ball2/fa5097b9136247542b0d3d776a462632c46a1234/ball2.lua"
 local source = game:HttpGet(url .. "?t=" .. tostring(os.time()), true)
 local chunk, err = loadstring(source)
 assert(chunk, err)
