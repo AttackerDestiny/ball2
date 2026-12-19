@@ -41616,6 +41616,7 @@ do
 					local OptionFrame = p209.OptionFrame
 
 					local dialogStarted = os.clock()
+                    local nextAdvance = 0
 
 					local v899 = t30.rbc and os.clock() - t30.rbc < 0.1
 					local v900 = not v899
@@ -41639,6 +41640,9 @@ do
 							return true
 						end
 
+                        if not p209.Visible then break end
+                        if os.clock() < nextAdvance then continue end
+                        nextAdvance = os.clock() + 0.15
 						if OptionFrame.Visible then
 							local Option3 = not v901 and (OptionFrame.Option3.Visible and OptionFrame.Option3 or OptionFrame.Option2.Visible and OptionFrame.Option2) or OptionFrame.Option1
 
@@ -45621,12 +45625,12 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
                     if manualTest and (type(graphUrl) ~= "string" or graphUrl == "") then graphUrl = t12.webhook.url end
                     if (manualTest or t12.webhook.graph) and type(graphUrl) == "string" and graphUrl ~= "" then
                         if p259.graphSending then
-                            t6.info("Graph report is already rendering or uploading")
+                            t6.log("Graph report is already rendering or uploading")
                         else
                             p259.graphSending = true
                             ScreenGui:SetAttribute("GraphWebhookState", "rendering")
                             local snapshot = v50(t108)
-                            t6.info("Rendering graph report")
+                            t6.log("Rendering graph report")
                             t9:Add("graphsend", function()
                                 local ok, failure = pcall(function()
                                     local image, err = p259.renderImage({history=snapshot})
@@ -45644,7 +45648,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
                                         ScreenGui:SetAttribute("GraphWebhookStatus",status)
                                         if status>=200 and status<300 then
                                             ScreenGui:SetAttribute("GraphWebhookState","sent")
-                                            t6.info("Graph report sent successfully")
+                                            t6.log("Graph report sent successfully")
                                             return
                                         end
                                         if status==429 and attempt==1 then
@@ -45652,7 +45656,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
                                             pcall(function()retry=tonumber(HttpService:JSONDecode(response.Body).retry_after) or retry end)
                                             retry=math.clamp(retry,1,120)
                                             ScreenGui:SetAttribute("GraphWebhookState","rate limited")
-                                            t6.info("Graph webhook rate limited; retrying in",retry,"seconds")
+                                            t6.log("Graph webhook rate limited; retrying in",retry,"seconds")
                                             task.wait(retry)
                                         else error("Graph webhook returned HTTP "..status,0) end
                                     end
@@ -53562,7 +53566,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 				return v2570 and (v2570.DisplayName or v2570.Name), v2569
 			end
 			local function v2571(p384, p385, p386)
-                if not t12.autoquest.enabled or p384.cancelled then return end
+                if not t12.autoquest.enabled or p384.cancelled or os.clock() < ((t30.questRetryAt or {})[p386] or 0) then return end
 				local v2572 = t11.NPCTypes[p386]
 				local v2573, v2574 = v2563(p386, v2572, p385)
 
@@ -53600,8 +53604,16 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					return
 				end
 
-				wait(0.2)
-
+                wait(0.2)
+                -- The task that opened the NPC must finish its dialogue before releasing the scheduler.
+                -- Handing this off to menus can leave claimquests repeatedly reopening the same NPC.
+                if Dialog.Visible and not p384.cancelled and t12.autoquest.enabled then
+                    t30.Dialog(p384, Dialog)
+                end
+                t30.claimingQuest = nil
+                t30.questRetryAt = t30.questRetryAt or {}
+                t30.questRetryAt[p386] = os.clock() + (Dialog.Visible and 10 or 1)
+                t30.lastcheck = 0
 				return true
 			end
 
@@ -57838,6 +57850,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 	end
 
 	t1:Add("convert", function(p452, p453)
+        if p452.cancelled or os.clock() < (t2.convertRetryAt or 0) then return end
 		if not (not not Value2 and (p453 or t12.convert.honey or t12.convert.balloon)) then
 			return
 		end
@@ -57904,19 +57917,38 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					end
 				end
 			end
-			if Value2.Phase.Value == "Idle" then
-				u60(t11.Hives, LocalPlayer, Value2.Platform.Value)
-
-				local now2 = os.clock()
-
-				while Value2.Phase.Value == "Idle" and os.clock() - now2 < 2 do
-					RunService.Heartbeat:Wait()
-				end
-
-				if Value2.Phase.Value == "Idle" then
-					t6.error("Failed to press convert button")
-				end
-			end
+            if Value2.Phase.Value == "Idle" then
+                local started = false
+                for attempt = 1, 3 do
+                    if p452.cancelled then return true end
+                    if Value2.Phase.Value ~= "Idle" then started = true; break end
+                    -- Token collection can move the character away after the initial hive approach.
+                    if not v133(p452, LocalPlayer.SpawnPos.Value.Position, "Hive", nil, nil, true) then return true end
+                    local readyUntil = os.clock() + 2
+                    local ready = false
+                    repeat
+                        if p452.cancelled then return true end
+                        local buttonText, buttonColor = u60(t11.HivesText, LocalPlayer, Value2.Platform.Value)
+                        ready = type(buttonText) == "string" and buttonColor ~= "Red" and buttonText ~= "Claim Hive"
+                        if ready or Value2.Phase.Value ~= "Idle" then break end
+                        RunService.Heartbeat:Wait()
+                    until os.clock() >= readyUntil
+                    if Value2.Phase.Value ~= "Idle" then started = true; break end
+                    if ready then
+                        u60(t11.Hives, LocalPlayer, Value2.Platform.Value)
+                        local pressedAt = os.clock()
+                        while not p452.cancelled and Value2.Phase.Value == "Idle" and os.clock() - pressedAt < 4 do RunService.Heartbeat:Wait() end
+                        if p452.cancelled then return true end
+                        if Value2.Phase.Value ~= "Idle" then started = true; break end
+                    end
+                end
+                if not started then
+                    t2.convertRetryAt = os.clock() + 10
+                    t6.warn("Hive conversion did not start after 3 attempts; retrying in 10 seconds")
+                    return true
+                end
+                t2.convertRetryAt = nil
+            end
 
 			local now2 = os.clock()
 
