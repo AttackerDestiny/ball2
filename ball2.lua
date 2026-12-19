@@ -62998,10 +62998,19 @@ do
 		end
 	end
 
+	local function sliderFraction(value, minimum, maximum)
+		return maximum > minimum and math.clamp((value - minimum) / (maximum - minimum), 0, 1) or 0
+	end
+	local function sliderValue(value, minimum, maximum, options)
+		value = math.clamp(tonumber(value) or minimum, minimum, maximum)
+		local resolution = options and tonumber(options.Res)
+		if resolution and resolution > 0 then value = math.floor(math.floor(value / resolution) * resolution * 100) / 100
+		elseif options and options.Decimal then value = math.floor(value * 10) / 10
+		else value = math.floor(value) end
+		return math.clamp(value, minimum, maximum)
+	end
 	v3821 = function(p568, p569, p570, p571, p572, p573, p574, p575)
 		local t221 = { Min = p571, Max = p572 }
-		local X
-		local X2
 		local clone = t7.slider:Clone()
 
 		clone.Parent = p569.Box
@@ -63010,9 +63019,6 @@ do
 		local Value4 = clone.Value
 		local UIDragDetector = clone.TextButton.UIDragDetector
 		local Left = p575 and p575.Left
-		local Scale = p575 and p575.Scale
-		local Decimal = p575 and p575.Decimal
-		local Res = p575 and p575.Res
 		local TextLabel4 = clone.TextLabel
 
 		TextLabel4.Text = Left and "   " .. p568 or p568
@@ -63022,26 +63028,17 @@ do
 			TextLabel4.Position = UDim2.new(0, 0, 0.5, -10)
 		end
 
-		UIDragDetector.DragStart:Connect(function()
-			X = clone.AbsolutePosition.X
-			X2 = clone.AbsoluteSize.X
-		end)
 		UIDragDetector.DragContinue:Connect(function(pointer)
-			local e, h = math.clamp(pointer.X - X, 0, X2)
-			local c = t221.Min + (e / X2 * (t221.Max - t221.Min))
-
-			Frame3.Size = Scale and UDim2.new((e / X2), 0, 0, 20) or UDim2.fromOffset(e, 20)
-			c = Res and math.floor(math.floor(c / Res) * Res * 100) / 100 or (Decimal and math.floor(c * 10) / 10 or math.floor(c))
+			local width = clone.AbsoluteSize.X
+			if width <= 0 then return end
+			local fraction = math.clamp((pointer.X - clone.AbsolutePosition.X) / width, 0, 1)
+			local c = sliderValue(t221.Min + fraction * (t221.Max - t221.Min), t221.Min, t221.Max, p575)
+			local previous = p573 and p573[p574] or t221.CurrentValue
+			Frame3.Size = UDim2.fromScale(sliderFraction(c, t221.Min, t221.Max), 1)
 			Value4.Text = c
-
-			if p573 then
-				h = p573[p574]
-				p573[p574] = c
-			end
-
-			if p570 and h ~= c then
-				p570(c)
-			end
+			t221.CurrentValue = c
+			if p573 then p573[p574] = c end
+			if p570 and previous ~= c then p570(c) end
 		end)
 		UIDragDetector.DragEnd:Connect(function()
 			writefile("atlas1/" .. u62 .. ".json", HttpService:JSONEncode(t12))
@@ -63058,13 +63055,9 @@ do
 		return t221
 	end
 	t5.SetSlider = function(p576, p577, p578, p579)
-		local v4043 = math.clamp(p577, p576.Min, p576.Max)
-
-		p576.Indicator.Size = UDim2.fromOffset((v4043 - p576.Min) / (p576.Max - p576.Min) * (p579 and p576.Instance.AbsoluteSize.X or v98 and ImageLabel.AbsoluteSize.X * 0.5 - 47 - 30 or ImageLabel.AbsoluteSize.X - 95 - 30), 20)
-
-		local Res = p576.Options and p576.Options.Res
-		local Decimal = p576.Options and p576.Options.Decimal
-		local text = Res and math.floor(math.floor(v4043 / Res) * Res * 100) / 100 or Decimal and math.floor(v4043 * 10) / 10 or math.floor(v4043)
+		local text = sliderValue(p577, p576.Min, p576.Max, p576.Options)
+		p576.Indicator.Size = UDim2.fromScale(sliderFraction(text, p576.Min, p576.Max), 1)
+		p576.CurrentValue = text
 
 		p576.Value.Text = text
 
