@@ -57850,12 +57850,15 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 	end
 
 	t1:Add("convert", function(p452, p453)
-        if p452.cancelled or os.clock() < (t2.convertRetryAt or 0) then return end
+        if p452.cancelled then return end
 		if not (not not Value2 and (p453 or t12.convert.honey or t12.convert.balloon)) then
 			return
 		end
 
-		local v3087 = u111(p452, true, Value2.Phase.Value ~= "Idle")
+		local hiveButton = LocalPlayer.PlayerGui.ScreenGui:FindFirstChild("ActivateButton")
+        local hiveLabel = hiveButton and hiveButton:FindFirstChild("TextBox")
+        local makingHoney = hiveButton and hiveButton.Visible and hiveButton.Position.Y.Offset >= 0 and hiveLabel and hiveLabel.Text == "Stop Making Honey"
+        local v3087 = u111(p452, true, makingHoney)
 
 		if not v3087 and p453 then
 			v3087 = "honey"
@@ -57917,37 +57920,38 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					end
 				end
 			end
-            if Value2.Phase.Value == "Idle" then
-                local started = false
-                for attempt = 1, 3 do
-                    if p452.cancelled then return true end
-                    if Value2.Phase.Value ~= "Idle" then started = true; break end
-                    -- Token collection can move the character away after the initial hive approach.
-                    if not v133(p452, LocalPlayer.SpawnPos.Value.Position, "Hive", nil, nil, true) then return true end
-                    local readyUntil = os.clock() + 2
-                    local ready = false
-                    repeat
-                        if p452.cancelled then return true end
-                        local buttonText, buttonColor = u60(t11.HivesText, LocalPlayer, Value2.Platform.Value)
-                        ready = type(buttonText) == "string" and buttonColor ~= "Red" and buttonText ~= "Claim Hive"
-                        if ready or Value2.Phase.Value ~= "Idle" then break end
-                        RunService.Heartbeat:Wait()
-                    until os.clock() >= readyUntil
-                    if Value2.Phase.Value ~= "Idle" then started = true; break end
-                    if ready then
-                        u60(t11.Hives, LocalPlayer, Value2.Platform.Value)
-                        local pressedAt = os.clock()
-                        while not p452.cancelled and Value2.Phase.Value == "Idle" and os.clock() - pressedAt < 4 do RunService.Heartbeat:Wait() end
-                        if p452.cancelled then return true end
-                        if Value2.Phase.Value ~= "Idle" then started = true; break end
-                    end
+            -- Use the same activation state as the game UI and v1.0. Hive.Phase
+            -- is not sufficient to decide whether pressing the toggle will start or stop honey making.
+            if not v133(p452, LocalPlayer.SpawnPos.Value.Position, "Hive", nil, nil, true) then return true end
+            local activateButton = LocalPlayer.PlayerGui.ScreenGui:FindFirstChild("ActivateButton")
+            local promptLabel = activateButton and activateButton:FindFirstChild("TextBox")
+            local function hivePrompt()
+                if activateButton and activateButton.Visible and activateButton.Position.Y.Offset >= 0 and promptLabel then
+                    return promptLabel.Text
                 end
-                if not started then
-                    t2.convertRetryAt = os.clock() + 10
-                    t6.warn("Hive conversion did not start after 3 attempts; retrying in 10 seconds")
-                    return true
-                end
-                t2.convertRetryAt = nil
+                return nil
+            end
+            local readyUntil = os.clock() + 3
+            while not p452.cancelled and (Humanoid.FloorMaterial == Enum.Material.Air or not hivePrompt()) and os.clock() < readyUntil do
+                RunService.Heartbeat:Wait()
+            end
+            if p452.cancelled then return true end
+            if Humanoid.FloorMaterial == Enum.Material.Air then
+                t6.warn("Hive conversion unavailable: character has not landed")
+                return true
+            end
+            local prompt = hivePrompt()
+            if prompt == "To Make Honey, Collect Pollen From Flower Fields" then return end
+            if prompt == "Make Honey" then
+                u60(t11.Hives, LocalPlayer, Value2.Platform.Value)
+                local activatedAt = os.clock()
+                while not p452.cancelled and hivePrompt() == "Make Honey" and os.clock() - activatedAt < 3 do RunService.Heartbeat:Wait() end
+                if p452.cancelled then return true end
+                prompt = hivePrompt()
+            end
+            if prompt ~= "Stop Making Honey" then
+                t6.warn("Hive conversion unavailable:", prompt or "activation prompt hidden or character not landed")
+                return true
             end
 
 			local now2 = os.clock()
