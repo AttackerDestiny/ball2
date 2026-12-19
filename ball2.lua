@@ -1,3 +1,4 @@
+local ATLAS_VERSION = "1.2.1"
 -- discord.gg/syncrypt
 
 if _G.loading then return end
@@ -310,6 +311,7 @@ do
 			end
 
 			ScreenGui = instanceNew("ScreenGui")
+			ScreenGui:SetAttribute("AtlasVersion", ATLAS_VERSION)
 			ScreenGui:SetAttribute("CogmowerDodgeVersion", "2026.12.08.3")
 			ScreenGui.DisplayOrder = -1
 			ScreenGui.ScreenInsets = Enum.ScreenInsets.None
@@ -43902,7 +43904,7 @@ do
                                 label(tostring(val),rx+246,1117+(i-1)*22,14,white,rx+292)
                                 label(delta>0 and '+'..delta or '-',rx+292,1117+(i-1)*22,11,delta>0 and green or muted,rx+rw-4)
                             end
-                            center('Atlas v1.2',rx,1332,rw,19)
+                            center('Atlas v' .. ATLAS_VERSION,rx,1332,rw,19)
                             center(os.date('%H:%M - %B %d %Y',finish),rx,1365,rw,11,yellow)
 
 						else
@@ -62483,7 +62485,7 @@ do
 				t5.RefreshFolder(c)
 			end
 		end)
-		v100(ImageLabel, "Atlas v1.2", function(p508)
+		v100(ImageLabel, "Atlas v" .. ATLAS_VERSION, function(p508)
 			Frame4.Visible = p508
 			TweenService:Create(ImageLabel, TweenInfo.new(0.1, Enum.EasingStyle.Linear, Enum.EasingDirection.In), {
 				Size = p508 and UDim2.fromOffset(vector22.X, vector22.Y) or UDim2.fromOffset(vector22.X, 25)
@@ -66016,6 +66018,7 @@ do
 		local Home = v3815("Home", "rbxassetid://10723415903", nil, true)
 		local Home2 = v3816("Home", Home)
 
+		home.version = v3814("Atlas Version: " .. ATLAS_VERSION, Home2)
 		home.uptime = v3814("Uptime: 00:00:00", Home2)
 		home.server_uptime = v3814("Server Uptime: 00:00:00", Home2)
 		v3813(Home2)
@@ -70255,7 +70258,7 @@ do
 		now = os.clock()
 		Value = LocalPlayer.CoreStats.Honey.Value
 		t6.clear()
-		t6.log("Started")
+		t6.log("Started Atlas v" .. ATLAS_VERSION)
 		t9:Cancel("stats")
 		t9:Add("stats", function()
 			local home = p818.home
@@ -70839,7 +70842,7 @@ do
 		t5.SetTextBox(config.title, vars.title)
 
 		if not vars.title or vars.title == "" then
-			config.title.Callback("Atlas v1.2")
+			config.title.Callback("Atlas v" .. ATLAS_VERSION)
 		end
 
 		t5.SetTextBox(config.background, vars.background)
