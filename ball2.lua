@@ -43660,7 +43660,7 @@ do
 				local function getHoneyImage(data)
 					-- Smooth, pre-rasterized font coverage keeps the classic meter readable without a rendering service.
 					local ok, image = pcall(function()
-						local width, height = 960, data.history and 340 or 54
+						local width, height = data.history and 1500 or 960, data.history and 1450 or 54
 						local dark = string.char(0, 0, 0)
 						local pixels = table.create(width * height, dark)
 						local function rect(x, y, w, h, color)
@@ -43708,62 +43708,184 @@ do
 							local result = string.format("%.0f", math.max(0, n)):reverse():gsub("(%d%d%d)", "%1,"):reverse()
 							return result:gsub("^,", "")
 						end
-						if data.history then
-							local history = data.history
-							local gold, green, muted = string.char(255,226,128), string.char(93,210,139), string.char(160,170,185)
-							rect(0,0,width,height,string.char(25,29,38))
-							text("Atlas Farming History",20,6,19,string.char(245,245,240),940,false)
-							local function series(map, multiplier)
-								local points = {}
-								for key, value in pairs(type(map)=="table" and map or {}) do
-									local t, v = tonumber(key), tonumber(value)
-									if t and v and t==t and v==v and math.abs(t)<math.huge and math.abs(v)<math.huge and t>=0 and t*multiplier<=86400 then
-										points[#points+1]={t=t*multiplier,v=v}
-									end
-								end
-								table.sort(points,function(a,b)return a.t<b.t end)
-								return points
-							end
-							local honey, backpack = series(history.honey_values,60), series(history.backpack_values,1)
-							local duration = math.max(60,honey[#honey] and honey[#honey].t or 0,backpack[#backpack] and backpack[#backpack].t or 0)
-							local function compact(n)
-								local divisor, suffix = 1,""
-								if math.abs(n)>=1e12 then divisor,suffix=1e12,"T" elseif math.abs(n)>=1e9 then divisor,suffix=1e9,"B"
-								elseif math.abs(n)>=1e6 then divisor,suffix=1e6,"M" elseif math.abs(n)>=1e3 then divisor,suffix=1e3,"K" end
-								return string.format("%.1f",n/divisor)..suffix
-							end
-							local function plot(points, top, bottom, title, color, pollen)
-								local left,right=86,936
-								local baseline=not pollen and points[1] and points[1].v or 0
-								local low,high=0,pollen and 100 or 1
-								for _,point in ipairs(points) do low=math.min(low,point.v-baseline);high=math.max(high,point.v-baseline) end
-								local range=math.max(1,high-low)
-								text(title,20,top-24,14,color,936,false)
-								for tick=0,4 do
-									local y=math.floor(bottom-(bottom-top)*tick/4)
-									rect(left,y,right-left,1,string.char(58,64,76))
-									text(pollen and string.format("%.0f%%",low+range*tick/4) or compact(low+range*tick/4),4,y-7,11,muted,left-4,false)
-								end
-								for tick=0,4 do
-									local x=math.floor(left+(right-left)*tick/4)
-									text(string.format("%.0fm",duration*tick/240),x-8,bottom+4,11,muted,960,false)
-								end
-								local previous
-								local stride=math.max(1,math.ceil(#points/850))
-								for index,point in ipairs(points) do
-									if index%stride~=0 and index~=1 and index~=#points then continue end
-									local x=left+(right-left)*point.t/duration
-									local y=bottom-(bottom-top)*(point.v-baseline-low)/range
-									if previous then
-										local steps=math.max(1,math.ceil(math.max(math.abs(x-previous.x),math.abs(y-previous.y))))
-										for step=0,steps do rect(math.floor(previous.x+(x-previous.x)*step/steps),math.floor(previous.y+(y-previous.y)*step/steps),2,2,color) end
-									else rect(math.floor(x),math.floor(y),3,3,color) end
-									previous={x=x,y=y}
-								end
-								if #points==0 then text("Waiting for samples",left+10,top+20,14,muted,right,false) end
-							end
-							plot(honey,64,160,"Honey gained",gold,false)
-							plot(backpack,218,310,"Backpack pollen",green,true)
+                        if data.history then
+                            local h=data.history
+                            local function rgb(r,g,b)return string.char(r,g,b)end
+                            local white,muted,green,yellow,blue=rgb(245,245,245),rgb(190,190,193),rgb(164,255,111),rgb(255,201,52),rgb(44,149,222)
+                            local palette={green,yellow,rgb(132,157,174)}
+                            rect(0,0,width,height,rgb(17,17,17))
+                            local function label(v,x,y,size,color,limit)text(v,math.floor(x),math.floor(y),size or 14,color or white,limit or width,false)end
+                            local function center(v,x,y,w,size,color)
+                                local font=honeyImageFonts[size or 16];local n=0
+                                for i=1,#v do n+=(font.glyphs[v:byte(i)] or font.glyphs[63])[1]end
+                                label(v,x+(w-n)/2,y,size,color,x+w)
+                            end
+                            local function panel(x,y,w,ht,title)
+                                rect(x,y,w,ht,rgb(48,46,48));rect(x+1,y+1,w-2,ht-2,rgb(33,31,33))
+                                if title then center(title,x,y+8,w,16)end
+                            end
+                            local function compact(n)
+                                n=tonumber(n) or 0
+                                for _,u in ipairs({{1e12,' T'},{1e9,' B'},{1e6,' M'},{1e3,' K'}})do if math.abs(n)>=u[1]then return string.format('%.2f',n/u[1]):gsub('0+$',''):gsub('%.$','')..u[2]end end
+                                return string.format('%.0f',n)
+                            end
+                            local function clock(n)n=math.max(0,math.floor(tonumber(n)or 0));return string.format('%02d:%02d:%02d',math.floor(n/3600),math.floor(n/60)%60,n%60)end
+                            local function series(map,mult)
+                                local out={}
+                                for k,v in pairs(type(map)=='table'and map or{})do
+                                    local t,n=tonumber(k),tonumber(v)
+                                    if t and n and t==t and n==n and math.abs(n)<math.huge and t>=0 and t*mult<=86400 then out[#out+1]={t=t*mult,v=n}end
+                                end
+                                table.sort(out,function(x,y)return x.t<y.t end);return out
+                            end
+                            local honey=series(h.honey_values,60)
+                            local duration=math.clamp(tonumber(h.hour_duration)or 3600,60,3600)
+                            local finish=tonumber(h.time)or os.time()
+                            local function timeLabel(t)return os.date('%H:%M',finish-duration+t)end
+                            local statuses=series(h.status_changes,1)
+                            local function activity(t)
+                                local result=3
+                                for _,p in ipairs(statuses)do if p.t>t then break end;result=p.v end
+                                return palette[math.clamp(math.floor(result),1,3)]
+                            end
+                            local function line(x,y,xx,yy,color)
+                                local steps=math.max(1,math.ceil(math.max(math.abs(xx-x),math.abs(yy-y))))
+                                for j=0,steps do rect(math.floor(x+(xx-x)*j/steps),math.floor(y+(yy-y)*j/steps),1,1,color)end
+                            end
+                            local function chart(points,x,y,w,ht,maximum,minimum,fill,color,times,rate)
+                                rect(x,y,w,ht,rgb(25,25,25))
+                                local lo,hi=minimum or 0,maximum or 1
+                                if not maximum then for _,p in ipairs(points)do hi=math.max(hi,p.v);lo=math.min(lo,p.v)end end
+                                hi=math.max(lo+1,hi)
+                                for j=0,4 do
+                                    local yy=math.floor(y+ht-ht*j/4);rect(x,yy,w,1,rgb(49,49,57))
+                                    if times then label(maximum==100 and tostring(j*25)..'%'or compact(lo+(hi-lo)*j/4),x-59,yy-6,11,white,x-3)end
+                                end
+                                for j=0,6 do
+                                    local xx=math.floor(x+w*j/6);rect(xx,y,1,ht,rgb(49,49,57))
+                                    if times then label(timeLabel(duration*j/6),xx-14,y+ht+7,11,white)end
+                                end
+                                local previous
+                                local stride=math.max(1,math.ceil(#points/math.max(1,w)))
+                                for i,p in ipairs(points)do
+                                    if i%stride~=0 and i~=1 and i~=#points then continue end
+                                    local xx=x+w*math.clamp(p.t/duration,0,1)
+                                    local yy=y+ht-ht*math.clamp((p.v-lo)/(hi-lo),0,1)
+                                    local ink=rate and activity(p.t)or color
+                                    if maximum==100 then ink=rgb(math.floor(64+191*math.clamp(p.v/100,0,1)),math.floor(255-220*math.max(0,(p.v-50)/50)),80)end
+                                    if previous then
+                                        if fill then
+                                            local r,g,b=ink:byte(1,3);local shade=rgb(math.floor(r*.45),math.floor(g*.45),math.floor(b*.45))
+                                            local start=math.floor(previous.x);local stop=math.floor(xx)
+                                            for column=start,stop do
+                                                local f=(column-previous.x)/math.max(1,xx-previous.x)
+                                                local top=math.floor(previous.y+(yy-previous.y)*math.clamp(f,0,1))
+                                                rect(column,top,1,y+ht-top,shade)
+                                            end
+                                        end
+                                        line(previous.x,previous.y,xx,yy,ink)
+                                    end
+                                    previous={x=xx,y=yy}
+                                end
+                            end
+                            local rates={}
+                            for i=2,#honey do
+                                local dt=honey[i].t-honey[i-1].t
+                                if dt>0 then rates[#rates+1]={t=honey[i].t,v=math.max(0,(honey[i].v-honey[i-1].v)/dt)}end
+                            end
+                            panel(28,28,1018,270,'HONEY/SEC')
+                            chart(rates,108,62,914,199,nil,0,true,green,true,true)
+                            panel(28,326,1018,172,'BACKPACK')
+                            chart(series(h.backpack_values,1),108,360,914,100,100,0,true,green,true,false)
+                            panel(28,526,1018,896,'BUFF UPTIME')
+                            local rows={
+                                {'blueboost','Blue boost',rgb(71,137,188),10},{'haste','Haste',muted,10},{'focus','Focus',rgb(40,229,38),10},
+                                {'bombcombo','Bomb combo',muted,10},{'balloonaura','Balloon',rgb(78,99,219),10},{'inspire','Inspire',yellow,5},
+                                {'redboost','Red boost',rgb(230,65,65),10},{'whiteboost','White boost',white,10},{'pollenmark','Pollen mark',yellow,1},
+                                {'honeymark','Honey mark',yellow,1},{h.passive or 'popstar','Star aura',blue,1},{'melody','Melody',white,1},
+                                {'bear','Bear',rgb(188,119,58),1},{'babylove','Baby love',rgb(128,220,232),1},{'jbshare','Jelly beans',rgb(201,139,218),1},
+                                {'festivemark','Festive',rgb(231,164,95),1}}
+                            for i,row in ipairs(rows)do
+                                local yy=560+(i-1)*51
+                                local points=series((h.buff_values or{})[row[1]],6)
+                                local sum=0;for _,p in ipairs(points)do sum+=p.v end
+                                label(row[2],34,yy+3,11,row[3],106)
+                                label(string.format('x%.2f',#points>0 and sum/#points or 0),34,yy+18,11,row[3],106)
+                                chart(points,108,yy,914,46,row[4],0,false,row[3],false,false)
+                                if i%4==0 then task.wait()end
+                            end
+                            local rx,rw=1098,348
+                            panel(1074,28,398,1394)
+                            local function metric(name,value,y,color)
+                                label(name,rx+14,y,14,muted,rx+220);label(value,rx+222,y,14,color or white,rx+rw-8)
+                            end
+                            local function pie(cx,cy,r,values)
+                                local total=math.max(1,values[1]+values[2]+values[3])
+                                for dy=-r,r do for dx=-r,r do
+                                    if dx*dx+dy*dy<=r*r then
+                                        local f=(math.atan2(dy,dx)+math.pi/2)%(math.pi*2)/(math.pi*2)
+                                        local k=f<values[1]/total and 1 or(f<(values[1]+values[2])/total and 2 or 3)
+                                        rect(cx+dx,cy+dy,1,1,palette[k])
+                                    end
+                                end end
+                                for i,name in ipairs({'Gather','Convert','Other'})do
+                                    rect(cx+68,cy-29+(i-1)*25,9,9,palette[i])
+                                    label(name..' '..clock(values[i])..' '..math.floor(values[i]/total*100+.5)..'%',cx+83,cy-34+(i-1)*25,11,white,rx+rw-5)
+                                end
+                            end
+                            panel(rx,52,rw,302,'LAST HOUR')
+                            metric('Honey Earned',compact(h.honey_earned),84)
+                            metric('Hourly Average',compact(h.honey_average),109)
+                            pie(rx+62,183,35,{h.hourGatherTime or 0,h.hourConvertTime or 0,h.hourOtherTime or 0})
+                            local gain={};local base=honey[1]and honey[1].v or 0
+                            for _,p in ipairs(honey)do gain[#gain+1]={t=p.t,v=p.v-base}end
+                            chart(gain,rx+53,238,rw-68,90,nil,0,true,green,false,true)
+                            panel(rx,378,rw,306,'SESSION')
+                            metric('Current Honey',compact(h.current_honey),410)
+                            metric('Session Honey',compact(h.session_total),435)
+                            metric('Session Time',clock(h.session_time),460)
+                            pie(rx+62,532,35,{h.gatherTime or 0,h.convertTime or 0,h.otherTime or 0})
+                            local session=series(h.honey_12h,240)
+                            local last=session[#session]and session[#session].t or 1
+                            local min=session[1]and session[1].v or 0
+                            for _,p in ipairs(session)do p.t=p.t/math.max(1,last)*duration end
+                            chart(session,rx+53,588,rw-68,70,nil,min,true,blue,false,false)
+                            panel(rx,708,rw,182,'BUFFS')
+                            local static=h.static_buff_values or{}
+                            for i,k in ipairs({'clock','blessing','bloat','tideblessing','mondo'})do
+                                local x=rx+12+(i-1)*66
+                                rect(x,746,58,35,rgb(57,61,69));center(compact(static[k]or 0),x,750,58,14)
+                                center(({ 'Clock','Balloon','Bloat','Tide','Mondo'})[i],x,783,58,11,muted)
+                            end
+                            for i,k in ipairs({'comforting','motivating','satisfying','refreshing','invigorating'})do
+                                local x=rx+12+(i-1)*66
+                                local pct=math.clamp(tonumber(static[k])or 0,0,100)
+                                rect(x,819,58,7,rgb(63,63,68));rect(x,819,math.floor(58*pct/100),7,({blue,rgb(150,120,189),rgb(188,150,172),green,rgb(201,93,78)})[i])
+                                center(tostring(pct)..'%',x,834,58,14);center(k:sub(1,3):upper(),x,857,58,11,muted)
+                            end
+                            panel(rx,914,rw,143,'PLANTERS')
+                            local planters=h.planters or{}
+                            if #planters==0 then center('No active planters',rx,975,rw,14,muted)end
+                            for i,p in ipairs(planters)do
+                                if i>3 then break end
+                                local x=rx+8+(i-1)*112
+                                center(tostring(p.name or''):gsub(' Planter',''),x,951,110,11,green)
+                                center(tostring(p.field or''):gsub(' Field',''):gsub(' Patch',''),x,976,110,11)
+                                center(tostring(p.time or''),x,1001,110,11,muted)
+                                center(tostring(p.nectar or''):sub(1,3):upper(),x,1023,110,11,muted)
+                            end
+                            panel(rx,1081,rw,317,'STATS')
+                            local keys={'Collected Tickets','Disconnects','Quests Done','Total Boss Kills','Total Bug Kills','Total Planters','Total Sprouts','Total Vicious Kills','Total Windy Kills'}
+                            for i,k in ipairs(keys)do
+                                local val=tonumber((h.stats or{})[k])or 0
+                                local delta=val-(tonumber((h.statsold or{})[k])or 0)
+                                label(k,rx+16,1117+(i-1)*22,14,muted,rx+241)
+                                label(tostring(val),rx+246,1117+(i-1)*22,14,white,rx+292)
+                                label(delta>0 and '+'..delta or '-',rx+292,1117+(i-1)*22,11,delta>0 and green or muted,rx+rw-4)
+                            end
+                            center('Atlas v1.2',rx,1332,rw,19)
+                            center(os.date('%H:%M - %B %d %Y',finish),rx,1365,rw,11,yellow)
+
 						else
 
 						local cream, gray = string.char(235,231,216), string.char(112,110,100)
@@ -45332,7 +45454,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					local v1336 = Value4 - Value
 					local v1337 = Value4 - graph.honey_values["0"] > (t2.honey_earned or 0)
 					local v1338 = t2.honey_average and v1336 / v1335 * 3600 - t2.honey_average or 0
-					local v1339 = v1338 == 0 and "(+0%)" or v1338 > 0 and "(+" .. math.floor(v1338 * 100 / math.abs(t2.honey_average)) .. "%)" or "(" .. math.floor(v1338 * 100 / math.abs(t2.honey_average)) .. "%)"
+					local v1339 = v1338 == 0 and "(+0%)" or v1338 > 0 and "(+" .. math.floor(v1338 * 100 / math.max(1, math.abs(t2.honey_average))) .. "%)" or "(" .. math.floor(v1338 * 100 / math.max(1, math.abs(t2.honey_average))) .. "%)"
 
 					t2.honey_earned = Value4 - graph.honey_values["0"]
 					t2.honey_average = v1336 / v1335 * 3600
@@ -45376,7 +45498,9 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 						honey_values = graph.honey_values,
 						backpack_values = graph.backpack_values,
 						static_buff_values = graph.static_buff_values,
-						buff_values = graph.buff_values,
+						buff_values = v50(graph.buff_values),
+                        current_honey = Value4,
+                        hour_duration = math.clamp(os.time() - (p259.hourstart or os.time()), 1, 3600),
 						gatherTime = graph.gatherTime,
 						convertTime = graph.convertTime,
 						otherTime = graph.otherTime,
@@ -45455,17 +45579,17 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 
 					for k, v in v1366, v1367, v1368 do
 						local v1371 = t108.status_changes[tostring(v)]
-						local v1372 = t109[k + 1] or 3600
+						local v1372 = math.min(t109[k + 1] or t108.hour_duration, t108.hour_duration)
 
 						if v1371 == 1 then
-							t108.hourGatherTime += v1372 - v
-							t108.gatherTime += v1372 - v
+							t108.hourGatherTime += math.max(0, v1372 - v)
+							t108.gatherTime += math.max(0, v1372 - v)
 						elseif v1371 == 2 then
-							t108.hourConvertTime += v1372 - v
-							t108.convertTime += v1372 - v
+							t108.hourConvertTime += math.max(0, v1372 - v)
+							t108.convertTime += math.max(0, v1372 - v)
 						else
-							t108.hourOtherTime += v1372 - v
-							t108.otherTime += v1372 - v
+							t108.hourOtherTime += math.max(0, v1372 - v)
+							t108.otherTime += math.max(0, v1372 - v)
 						end
 					end
 
@@ -45479,7 +45603,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					end
 
 					if t12.webhook.graph and t12.webhook.graphurl ~= "" then
-						local snapshot = { honey_values=table.clone(t108.honey_values), backpack_values=table.clone(t108.backpack_values) }
+						local snapshot = v50(t108)
 						t9:Add("graphsend", function()
 							local image, err = p259.renderImage({ history=snapshot })
 							if not image then t6.error("Failed to render graph image:",err);return end
