@@ -43057,81 +43057,103 @@ do
 			do
 				local t75 = {}
 
-				local imageRequestOwner
-				local function imageRetryDelay(response, fallback)
-					local delaySeconds = fallback
-					for key, value in pairs(response and response.Headers or {}) do
-						local name = string.lower(tostring(key))
-						if name == "retry-after" then
-							local seconds = tonumber(value)
-							if not seconds then
-								local day, month, year, hour, minute, second = tostring(value):match("%a+, (%d+) (%a+) (%d+) (%d+):(%d+):(%d+) GMT")
-								local months = { Jan=1, Feb=2, Mar=3, Apr=4, May=5, Jun=6, Jul=7, Aug=8, Sep=9, Oct=10, Nov=11, Dec=12 }
-								if day and months[month] then
-									local ok, date = pcall(DateTime.fromUniversalTime, tonumber(year), months[month], tonumber(day), tonumber(hour), tonumber(minute), tonumber(second))
-									if ok then seconds = date.UnixTimestamp - os.time() end
-								end
-							end
-							if seconds and seconds == seconds then delaySeconds = math.max(delaySeconds, seconds) end
-						elseif name == "x-ratelimit-reset" then
-							local reset = tonumber(value)
-							if reset then delaySeconds = math.max(delaySeconds, reset - os.time()) end
-						end
+				local honeyImageCrcTable = {}
+				for n = 0, 255 do
+					local crc = n
+					for _ = 1, 8 do crc = bit32.bxor(bit32.rshift(crc, 1), bit32.band(crc, 1) == 1 and 0xEDB88320 or 0) end
+					honeyImageCrcTable[n] = crc
+				end
+				local honeyImageFont = {
+					["0"]={14,17,19,21,25,17,14}, ["1"]={4,12,4,4,4,4,14}, ["2"]={14,17,1,2,4,8,31},
+					["3"]={30,1,1,14,1,1,30}, ["4"]={2,6,10,18,31,2,2}, ["5"]={31,16,16,30,1,1,30},
+					["6"]={14,16,16,30,17,17,14}, ["7"]={31,1,2,4,8,8,8}, ["8"]={14,17,17,14,17,17,14},
+					["9"]={14,17,17,15,1,1,14}, A={14,17,17,31,17,17,17}, B={30,17,17,30,17,17,30},
+					C={14,17,16,16,16,17,14}, D={30,17,17,17,17,17,30}, E={31,16,16,30,16,16,31},
+					F={31,16,16,30,16,16,16}, G={14,17,16,23,17,17,15}, H={17,17,17,31,17,17,17},
+					I={14,4,4,4,4,4,14}, J={7,2,2,2,2,18,12}, K={17,18,20,24,20,18,17},
+					L={16,16,16,16,16,16,31}, M={17,27,21,21,17,17,17}, N={17,25,21,19,17,17,17},
+					O={14,17,17,17,17,17,14}, P={30,17,17,30,16,16,16}, Q={14,17,17,17,21,18,13},
+					R={30,17,17,30,20,18,17}, S={15,16,16,14,1,1,30}, T={31,4,4,4,4,4,4},
+					U={17,17,17,17,17,17,14}, V={17,17,17,17,17,10,4}, W={17,17,17,21,21,21,10},
+					X={17,17,10,4,10,17,17}, Y={17,17,10,4,4,4,4}, Z={31,1,2,4,8,16,31},
+					[","]={0,0,0,0,0,4,8}, ["."]={0,0,0,0,0,0,4}, ["/"]={1,2,2,4,8,8,16},
+					["+"]={0,4,4,31,4,4,0}, ["-"]={0,0,0,31,0,0,0}, [":"]={0,4,0,0,4,0,0},
+					["%"]={25,25,2,4,8,19,19}, ["("]={2,4,8,8,8,4,2}, [")"]={8,4,2,2,2,4,8},
+				}
+				local function honeyPngChunk(kind, data)
+					local bytes = kind .. data
+					local crc = 0xFFFFFFFF
+					for i = 1, #bytes do
+						crc = bit32.bxor(bit32.rshift(crc, 8), honeyImageCrcTable[bit32.band(bit32.bxor(crc, bytes:byte(i)), 255)])
+						if i % 16384 == 0 then task.wait() end
 					end
-					return math.max(1, math.ceil(delaySeconds))
+					return string.pack(">I4", #data) .. bytes .. string.pack(">I4", bit32.bxor(crc, 0xFFFFFFFF))
 				end
 				local function getHoneyImage(data)
-					local current = coroutine.running()
-					if imageRequestOwner and imageRequestOwner ~= current and coroutine.status(imageRequestOwner) ~= "dead" then
-						return nil, "Honey image request already pending", true
-					end
-					local sendRequest = request or http_request
-					if type(sendRequest) ~= "function" then return nil, "Executor HTTP requests are unavailable" end
-					local base = type(_G.serverurl) == "string" and _G.serverurl ~= "" and _G.serverurl or "http://88.99.190.15"
-					base = base:gsub("/+$", "")
-					-- Keep only scalar rate-limit state across reloads, never old tasks or connections.
-					local rate = _G.__atlasHoneyImageRateLimit
-					if type(rate) ~= "table" or rate.base ~= base then
-						rate = { base = base, retryAt = 0, failures = 0 }
-						_G.__atlasHoneyImageRateLimit = rate
-					end
-					imageRequestOwner = current
-					local ok, image, reason, deferred = pcall(function()
-						for attempt = 1, 3 do
-							while os.time() < (tonumber(rate.retryAt) or 0) do
-								if not ScreenGui.Parent then return nil, "Atlas stopped", true end
-								task.wait(math.min(1, rate.retryAt - os.time()))
+					-- Render a real PNG locally: no image service, rate limit, cached image or text-only delivery.
+					local ok, image = pcall(function()
+						local width, height = 960, 64
+						local dark, white = string.char(29, 34, 43), string.char(249, 249, 242)
+						local pixels = table.create(width * height, dark)
+						local function rect(x, y, w, h, color)
+							for row = math.max(0, y), math.min(height - 1, y + h - 1) do
+								for col = math.max(0, x), math.min(width - 1, x + w - 1) do pixels[row * width + col + 1] = color end
 							end
-							if not ScreenGui.Parent then return nil, "Atlas stopped", true end
-							local success, response = pcall(sendRequest, {
-								Method = "POST", Url = base .. "/honey",
-								Headers = { ["Content-Type"] = "application/json" }, Body = HttpService:JSONEncode(data)
-							})
-							if not ScreenGui.Parent then return nil, "Atlas stopped", true end
-							local status = success and type(response) == "table" and tonumber(response.StatusCode) or 0
-							if status and status >= 200 and status < 300 then
-								local bytes = response.Body
-								if type(bytes) ~= "string" or #bytes < 24 or bytes:sub(1, 8) ~= "\137PNG\r\n\26\n" then
-									return nil, "Image server returned invalid PNG data"
-								end
-								rate.failures, rate.retryAt = 0, os.time() + 60
-								return bytes
-							end
-							if status ~= 0 and status ~= 429 and status ~= 408 and (not status or status < 500) then
-								return nil, "Image server returned HTTP " .. tostring(status)
-							end
-							rate.failures = math.min((tonumber(rate.failures) or 0) + 1, 8)
-							local fallback = math.min(900, (status == 429 and 120 or 15) * 2 ^ (rate.failures - 1))
-							local seconds = imageRetryDelay(type(response) == "table" and response or nil, fallback) + math.random(0, 15)
-							rate.retryAt = os.time() + seconds
-							local message = status == 429 and "Honey image server rate limited requests" or "Honey image server temporarily unreachable"
-							t6.warn(message .. "; next image attempt in " .. seconds .. " seconds")
-							if attempt == 3 then return nil, message, true end
 						end
+						local function text(value, x, y, scale, color, limit)
+							value = string.upper(tostring(value))
+							for i = 1, #value do
+								if x + 5 * scale > limit then break end
+								local glyph = honeyImageFont[value:sub(i, i)]
+								if glyph then
+									for row, bits in ipairs(glyph) do
+										for col = 0, 4 do
+											if bit32.band(bits, bit32.lshift(1, 4 - col)) ~= 0 then rect(x + col * scale, y + (row - 1) * scale, scale, scale, color) end
+										end
+									end
+								end
+								x += 6 * scale
+							end
+						end
+						local function number(value)
+							local n = tonumber(value) or 0
+							if n ~= n or math.abs(n) == math.huge then n = 0 end
+							local result = string.format("%.0f", math.max(0, n)):reverse():gsub("(%d%d%d)", "%1,"):reverse()
+							return result:gsub("^,", "")
+						end
+						local gold, green = string.char(236, 181, 46), string.char(62, 164, 91)
+						local pollen, capacity = tonumber(data.pollen) or 0, math.max(1, tonumber(data.backpack) or 1)
+						local fill = pollen / capacity
+						if fill ~= fill then fill = 0 end
+						rect(6, 6, 470, 52, string.char(79, 66, 37))
+						rect(484, 6, 470, 52, string.char(44, 60, 49))
+						rect(6, 54, 470, 4, gold)
+						rect(484, 54, math.floor(470 * math.clamp(fill, 0, 1)), 4, green)
+						text("HONEY", 16, 12, 1, gold, 470)
+						text(number(data.honey), 16, 28, 2, white, 470)
+						text(data.honeypersec or "", 118, 12, 1, white, 470)
+						text("POLLEN", 494, 12, 1, green, 948)
+						text(number(data.pollen) .. "/" .. number(data.backpack), 494, 28, 1, white, 948)
+						text(data.pollenpersec or "", 596, 12, 1, white, 948)
+						local rows = table.create(height)
+						for row = 0, height - 1 do rows[row + 1] = "\0" .. table.concat(pixels, "", row * width + 1, (row + 1) * width) end
+						local raw = table.concat(rows)
+						local a, b = 1, 0
+						for i = 1, #raw do
+							a = (a + raw:byte(i)) % 65521; b = (b + a) % 65521
+							if i % 16384 == 0 then task.wait() end
+						end
+						local blocks = { string.char(120, 1) }
+						for offset = 1, #raw, 65535 do
+							local block = raw:sub(offset, offset + 65534)
+							table.insert(blocks, string.char(offset + #block > #raw and 1 or 0) .. string.pack("<I2I2", #block, 65535 - #block) .. block)
+						end
+						table.insert(blocks, string.pack(">I4", b * 65536 + a))
+						return "\137PNG\r\n\26\n" .. honeyPngChunk("IHDR", string.pack(">I4I4BBBBB", width, height, 8, 2, 0, 0, 0))
+							.. honeyPngChunk("IDAT", table.concat(blocks)) .. honeyPngChunk("IEND", "")
 					end)
-					if imageRequestOwner == current then imageRequestOwner = nil end
 					if not ok then return nil, tostring(image) end
-					return image, reason, deferred
+					return image
 				end
 
 
