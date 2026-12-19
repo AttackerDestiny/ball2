@@ -41611,7 +41611,7 @@ do
 						"Mountain Top Field"
 					}
 				},
-				Dialog = function(p208, p209)
+				Dialog = function(p208, p209, questIntent)
 					local OptionFrame = p209.OptionFrame
 
 					local dialogStarted = os.clock()
@@ -41620,7 +41620,7 @@ do
 					local v899 = t30.rbc and os.clock() - t30.rbc < 0.1
 					local v900 = not v899
 					local v901 = v899
-					local claimDialog = not v899 and t12.autoquest.enabled and t30.claimingQuest
+					local claimDialog = not v899 and t12.autoquest.enabled and (questIntent or t30.claimingQuest)
                     if claimDialog then v900, v901 = false, true end
 
 					if v899 and not (string.find(p209.TextBox.Text, "BEEP", 1, true) or string.find(p209.TextBox.Text, "Welcome User", 1, true)) then
@@ -46295,7 +46295,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 									return
 								end
 
-								if v.taskname and not v1450.tasks[v.taskname] or CameraTools.PlayerFrozen and v.name ~= "menus" then
+								if v.taskname and not v1450.tasks[v.taskname] or CameraTools.PlayerFrozen and v.name ~= "menus" and v.name ~= "questdialog" then
 									continue
 								end
 
@@ -53617,6 +53617,17 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
                 t30.lastcheck = 0
 				return true
 			end
+
+            -- NPC dialogue must be serviced even on accounts where the RBC menus task is not registered.
+            -- Opening an NPC can cancel the movement task and freeze the player before that task advances the text.
+            t1:Add("questdialog", function(context)
+                local dialog = t24.Dialog
+                if not t12.autoquest.enabled or not dialog.Visible then return end
+                if t30.rbc and os.clock() - t30.rbc < 1 then return end
+                t30.Dialog(context, dialog, true)
+                if not dialog.Visible then t30.claimingQuest = nil end
+                return true
+            end)
 
 			t1:Add("claimquests", function(p387)
                 if not t12.autoquest.enabled or p387.cancelled then return end
