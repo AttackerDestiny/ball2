@@ -470,12 +470,18 @@ do
 				end
 				t9 = {
 					list = {},
-					Add = function(p26, p27, p28)
-						local thread = spawn(p28)
-
-						if thread then
-							p26.list[p27] = thread
-						end
+					Add = function(p26, p27, p28, ...)
+						local previous = p26.list[p27]
+						if previous and previous ~= coroutine.running() then p26:Cancel(p27) end
+						local thread = coroutine.create(function(...)
+							local ok, result = pcall(p28, ...)
+							if p26.list[p27] == coroutine.running() then p26.list[p27] = nil end
+							if not ok then error(result, 0) end
+						end)
+						-- Store before task.spawn: callbacks can complete without yielding.
+						p26.list[p27] = thread
+						spawn(thread, ...)
+						return thread
 					end,
 					Get = function(p29, p30)
 						return p29.list[p30]
@@ -494,6 +500,7 @@ do
 				t10 = {
 					list = {},
 					Add = function(p33, p34, p35)
+						if p33.list[p34] ~= p35 then p33:Cancel(p34) end
 						p33.list[p34] = p35
 					end,
 					Get = function(p36, p37)
@@ -585,7 +592,7 @@ do
 						u182 = true
 					end
 
-					t9.list[n1] = spawn(v183, ...)
+					t9:Add(n1, v183, ...)
 
 					repeat
 						if u182 then
@@ -43023,6 +43030,53 @@ do
 			do
 				local t75 = {}
 
+				local honeyImageSocket
+				local honeyImageRetryAt = 0
+				local function getHoneyImage(data)
+					local socket = u37
+					if not socket then return end
+					if socket ~= honeyImageSocket then
+						honeyImageSocket, honeyImageRetryAt = socket, 0
+					end
+					if os.clock() < honeyImageRetryAt then return end
+					local requestId = math.random(1000000)
+					local image
+					local connection
+					n1 += 1
+					local key = "honeyimage" .. n1
+					local function cleanup()
+						if not connection then return end
+						if t10 and t10:Get(key) == connection then t10:Cancel(key)
+						else pcall(function() connection:Disconnect() end) end
+						connection = nil
+					end
+					local ok = pcall(function()
+						connection = socket.OnMessage:Connect(function(packet)
+							if type(packet) ~= "string" or #packet < 10 or packet:sub(1, 1) ~= "h" then return end
+							local valid, id, nextIndex = pcall(string.unpack, ">I8", packet, 2)
+							if valid and id == requestId then
+								local bytes = packet:sub(nextIndex)
+								if bytes:sub(1, 8) == "\137PNG\r\n\26\n" then image = bytes end
+							end
+						end)
+						t10:Add(key, connection)
+						-- Also disconnect if the owning webhook task is cancelled during the wait.
+						delay(6, cleanup)
+						socket:Send(HttpService:JSONEncode({ type = "honey_image", data = data, id = requestId }))
+						local started = os.clock()
+						while not image and u37 == socket and ScreenGui.Parent and os.clock() - started < 5 do
+							RunService.Heartbeat:Wait()
+						end
+					end)
+					cleanup()
+					if ok and image then return image end
+					honeyImageRetryAt = os.clock() + 600
+					if ScreenGui.Parent and t6 then
+						t6.warn("Honey chart unavailable; sending webhook without an image (retrying in 10 minutes)")
+					end
+				end
+
+
 				local function v1048(p238, p239)
 					if p239 and not t12.webhook.enabled or t12.webhook.url == "" or t2.disconnect then
 						return
@@ -43276,67 +43330,30 @@ do
 						end
 					end
 
-					local json, u1118 = HttpService:JSONEncode({
+					local image = getHoneyImage(t76)
+					if not image then t77.embeds[1].image = nil end
+					local json = HttpService:JSONEncode({
 						username = t77.username,
 						avatar_url = t77.avatar_url,
 						embeds = t77.embeds
 					})
-
-					if u37 then
-						local v1119 = math.random(1000000)
-						local connection = u37.OnMessage:Connect(function(p240)
-							if string.sub(p240, 1, 1) == "h" then
-								local ok, result, result2 = pcall(string.unpack, ">I8", string.sub(p240, 2))
-
-								if ok and v1119 == result then
-									u1118 = string.sub(p240, result2 + 1)
-								end
-							end
-						end)
-
-						u37:Send(HttpService:JSONEncode({
-							type = "honey_image",
-							data = t76,
-							id = v1119
-						}))
-
-						local now2 = os.clock()
-
-						while os.clock() - now2 < 5 and not u1118 do
-							RunService.Heartbeat:Wait()
-						end
-
-						connection:Disconnect()
-
-						if u1118 then
-							u1118 = v49({
-								Method = "POST",
-								Url = t12.webhook.url,
-								Headers = {
-									["Content-Type"] = "multipart/form-data; boundary=boundary"
-								},
-								Body = [[--boundary
-Content-Disposition: form-data; name="payload_json"
-
-]] .. json .. "\n" .. [[--boundary
-Content-Disposition: form-data; name="file[0]"; filename="image.png"
-]] .. "Content-Type: image/png\n\n" .. u1118 .. "\n--boundary--"
-							}, "Failed to send webhook:")
-						else
-							t6.error("Failed to get honey image")
-						end
+					local sent
+					if image then
+						local boundary = "AtlasHoneyImageBoundary"
+						local body = "--" .. boundary .. "\r\nContent-Disposition: form-data; name=\"payload_json\"\r\n\r\n"
+							.. json .. "\r\n--" .. boundary .. "\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"image.png\"\r\n"
+							.. "Content-Type: image/png\r\n\r\n" .. image .. "\r\n--" .. boundary .. "--\r\n"
+						sent = v49({ Method = "POST", Url = t12.webhook.url,
+							Headers = { ["Content-Type"] = "multipart/form-data; boundary=" .. boundary }, Body = body }, "Failed to send webhook:")
 					end
-
-					if not (u1118 or v49({
-						Method = "POST",
-						Url = t12.webhook.url,
-						Headers = {
-							["Content-Type"] = "application/json"
-						},
-						Body = json
-					}, "Failed to send webhook:")) then
-						return
+					if not sent then
+						t77.embeds[1].image = nil
+						sent = v49({ Method = "POST", Url = t12.webhook.url,
+							Headers = { ["Content-Type"] = "application/json" }, Body = HttpService:JSONEncode({
+								username = t77.username, avatar_url = t77.avatar_url, embeds = t77.embeds
+							}) }, "Failed to send webhook:")
 					end
+					if not sent then return end
 
 					local v1125, v1126, v1127 = ipairs(t78)
 
