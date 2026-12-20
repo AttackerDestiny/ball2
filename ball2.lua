@@ -1,5 +1,17 @@
-local ATLAS_VERSION = "1.2.1"
+local ATLAS_VERSION = "1.2.2"
 -- discord.gg/syncrypt
+
+local function recordSessionHoney(state, balance)
+    local previous = state.lastHoney
+    state.lastHoney = balance
+    if previous == nil then return end
+    local change = balance - previous
+    if change > 0 then
+        state.sessionHoneyEarned = (state.sessionHoneyEarned or 0) + change
+    elseif change < 0 then
+        state.sessionHoneyUsed = (state.sessionHoneyUsed or 0) - change
+    end
+end
 
 if _G.loading then return end
 
@@ -43978,7 +43990,7 @@ do
 						v1049 = 1
 					end
 
-					local v1050 = LocalPlayer.CoreStats.Honey.Value - Value
+					local v1050 = (t2.sessionHoneyEarned or 0)
 					local t76 = {
 						honey = math.floor(LocalPlayer.CoreStats.Honey.Value),
 						pollen = math.floor(LocalPlayer.CoreStats.Pollen.Value),
@@ -44977,8 +44989,8 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 
 					t2.dashboard = true
 
-					local v1205 = os.clock() - now
-					local v1206 = LocalPlayer.CoreStats.Honey.Value - Value
+					local v1205 = math.max(1, os.clock() - now)
+					local v1206 = (t2.sessionHoneyEarned or 0)
 					local t90 = {
 						roblox_account_id = tostring(LocalPlayer.UserId),
 						honey = LocalPlayer.CoreStats.Honey.Value,
@@ -45473,12 +45485,13 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					end
 
 					local v1335 = math.max(1, os.time() - (p259.start or os.time()))
-					local v1336 = Value4 - Value
-					local v1337 = Value4 - graph.honey_values["0"] > (t2.honey_earned or 0)
+					local v1336 = t2.sessionHoneyEarned or 0
+					local hourEarned = math.max(0, v1336 - (graph.hourHoneyStart or 0))
+                    local v1337 = hourEarned > (t2.honey_earned or 0)
 					local v1338 = t2.honey_average and v1336 / v1335 * 3600 - t2.honey_average or 0
 					local v1339 = v1338 == 0 and "(+0%)" or v1338 > 0 and "(+" .. math.floor(v1338 * 100 / math.max(1, math.abs(t2.honey_average))) .. "%)" or "(" .. math.floor(v1338 * 100 / math.max(1, math.abs(t2.honey_average))) .. "%)"
 
-					t2.honey_earned = Value4 - graph.honey_values["0"]
+					t2.honey_earned = hourEarned
 					t2.honey_average = v1336 / v1335 * 3600
 
 					local t107 = {}
@@ -45746,6 +45759,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 						t1.tasks.graphstatus1 = true
 						t1.tasks.graphstatus2 = true
 						p261.graph = v50(p261.default_graph)
+                        p261.graph.hourHoneyStart = t2.sessionHoneyEarned or 0
 
 						for k in pairs(p261.stats) do
 							p261.stats[k] = 0
@@ -45943,6 +45957,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 								local v1430 = v50(p261.default_graph)
 
 								v1430.honey_12h = graph.honey_12h
+                                v1430.hourHoneyStart = t2.sessionHoneyEarned or 0
 								v1430.gatherTime = graph.gatherTime
 								v1430.convertTime = graph.convertTime
 								v1430.otherTime = graph.otherTime
@@ -66023,6 +66038,7 @@ do
 		home.server_uptime = v3814("Server Uptime: 00:00:00", Home2)
 		v3813(Home2)
 		home.session_honey = v3814("Session Honey: 0?", Home2)
+        home.honey_used = v3814("Honey Used: 0", Home2)
 		home.honey_per_hour = v3814("Honey Per Hour: 0?", Home2)
 		home.stop_everything = v3818("Stop Everything", Home2, function(p693)
 			u27 = not p693 or nil
@@ -70257,6 +70273,13 @@ do
 
 		now = os.clock()
 		Value = LocalPlayer.CoreStats.Honey.Value
+        t10:Cancel("sessionHoney")
+        t2.lastHoney = Value
+        t2.sessionHoneyEarned = 0
+        t2.sessionHoneyUsed = 0
+        t10:Add("sessionHoney", LocalPlayer.CoreStats.Honey.Changed:Connect(function(balance)
+            recordSessionHoney(t2, balance)
+        end))
 		t6.clear()
 		t6.log("Started Atlas v" .. ATLAS_VERSION)
 		t9:Cancel("stats")
@@ -70271,12 +70294,13 @@ do
 
 			while true do
 				local v5082 = os.clock() - now
-				local v5083 = Honey.Value - Value
+				local v5083 = t2.sessionHoneyEarned or 0
 
 				uptime.Text = "Uptime: " .. string.format("%02i:%02i:%02i", math.floor(v5082 / 60 / 60), math.floor(v5082 / 60 % 60), math.floor(v5082 % 60))
 				server_uptime.Text = "Server Uptime: " .. string.format("%02i:%02i:%02i", math.floor(ServerTime.Value / 60 / 60), math.floor(ServerTime.Value / 60 % 60), math.floor(ServerTime.Value % 60))
 				session_honey.Text = "Session Honey: " .. v48(v5083)
-				honey_per_hour.Text = "Honey Per Hour: " .. v48(v5083 / v5082 * 3600)
+                home.honey_used.Text = "Honey Used: " .. v48(t2.sessionHoneyUsed or 0)
+				honey_per_hour.Text = "Honey Per Hour: " .. v48(v5083 / math.max(1, v5082) * 3600)
 				wait(1)
 			end
 		end)
