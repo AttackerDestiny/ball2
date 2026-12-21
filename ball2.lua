@@ -1,4 +1,4 @@
-local ATLAS_VERSION = "1.2.2"
+local ATLAS_VERSION = "1.2.3"
 -- discord.gg/syncrypt
 
 local function recordSessionHoney(state, balance)
@@ -48497,11 +48497,20 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 						if not RewardsPopUp.Visible then return false end
 						local decision = t16.ShouldReplace(config, kind)
 						if decision == "disable" then t5.ToggleSwitch(control, false); return true end
-						local button = decision and RewardsPopUp.YesButton or RewardsPopUp.NoButton
+						local keepCurrentSSA = kind == "Supreme Star Amulet"
+                        local question = LocalPlayer.PlayerGui.ScreenGui:FindFirstChild("QuestionBox")
+                        if keepCurrentSSA and question and question.Visible and question.Box.TextBox.Text == "Equip the new amulet?" then
+                            u60(firesignal, question.Box.NoButton.MouseButton1Click)
+                            local dismissedAt = os.clock()
+                            while question.Visible and os.clock() - dismissedAt < 2 do RunService.Heartbeat:Wait() end
+                            if question.Visible then return true end
+                        end
+                        local button = not keepCurrentSSA and decision and RewardsPopUp.YesButton or RewardsPopUp.NoButton
 						u60(firesignal, button.MouseButton1Click)
 						local started = os.clock()
 						while RewardsPopUp.Visible and not context.cancelled and os.clock() - started < 3 do RunService.Heartbeat:Wait() end
-						if decision or RewardsPopUp.Visible then
+						if decision and keepCurrentSSA then t6.log("Matching SSA found; kept current SSA as configured") end
+                        if decision or RewardsPopUp.Visible then
 							t5.ToggleSwitch(control, false)
 							return true
 						end
@@ -68401,7 +68410,7 @@ do
 
 	toys.staramulet = v3818("Auto Star Amulet", autoStarAmulet, v4812, amulet, "starenabled", {
 		Cannon = true,
-		Tooltip = "This will stop after finding an amulet\nto replace"
+		Tooltip = "SSA: always keep current amulet. Stop when a roll matches selected stats."
 	})
 	toys.rolldouble = v3818("Roll Double Passive", autoStarAmulet, nil, amulet, "rolldouble")
 	v3823("Configure Amulet", "Star Amulet", autoStarAmulet, amulet, "star")
