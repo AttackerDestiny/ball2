@@ -1,4 +1,4 @@
-local ATLAS_VERSION = "1.2.4"
+local ATLAS_VERSION = "1.2.5"
 -- discord.gg/syncrypt
 
 local function recordSessionHoney(state, balance)
@@ -48651,10 +48651,9 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 									t18[v1839] = nil
 									u60(t11.Toys, LocalPlayer, v1841)
 
-									task.wait(0.35)
 									local now2 = os.clock()
 
-									while not p304.cancelled and os.clock() - now2 < 4 and not RewardsPopUp.Visible and not t18[v1839] do
+									while not p304.cancelled and os.clock() - now2 < 4 and not RewardsPopUp.Visible do
 										RunService.Heartbeat:Wait()
 									end
 							if not t18[v1839] and not RewardsPopUp.Visible then
