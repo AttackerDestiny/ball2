@@ -1,4 +1,4 @@
-local ATLAS_VERSION = "1.2.3"
+local ATLAS_VERSION = "1.2.4"
 -- discord.gg/syncrypt
 
 local function recordSessionHoney(state, balance)
@@ -48506,14 +48506,28 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
                             if question.Visible then return true end
                         end
                         local button = not keepCurrentSSA and decision and RewardsPopUp.YesButton or RewardsPopUp.NoButton
-						u60(firesignal, button.MouseButton1Click)
+                        -- Invoke the registered game callback, as the other amulet handlers do.
+                        -- Some mobile executors report firesignal success without completing this button action.
+                        u60(function()
+                            for _, connection in ipairs(getconnections(button.MouseButton1Click)) do
+                                if connection.Enabled ~= false and type(connection.Function) == "function" then
+                                    connection.Function()
+                                    return
+                                end
+                            end
+                            error("Amulet decision button has no active callback",0)
+                        end)
 						local started = os.clock()
 						while RewardsPopUp.Visible and not context.cancelled and os.clock() - started < 3 do RunService.Heartbeat:Wait() end
 						if decision and keepCurrentSSA then t6.log("Matching SSA found; kept current SSA as configured") end
-                        if decision or RewardsPopUp.Visible then
-							t5.ToggleSwitch(control, false)
-							return true
-						end
+                        if RewardsPopUp.Visible then
+                            t6.warn("Amulet offer is still open; auto rolls remain enabled and no new roll will be purchased")
+                            return true
+                        end
+                        if decision then
+                            t5.ToggleSwitch(control, false)
+                            return true
+                        end
 						return context.cancelled == true
 					end
 					local function v1834(p303)
